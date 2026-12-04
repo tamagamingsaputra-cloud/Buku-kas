@@ -138,10 +138,12 @@
   /* ---------------------------------------------------------
      UTIL
   --------------------------------------------------------- */
+  const NF_ID = (typeof Intl !== 'undefined' && Intl.NumberFormat) ? new Intl.NumberFormat('id-ID') : null;
   function formatRupiah(n) {
     const num = Math.round(Number(n) || 0);
     const sign = num < 0 ? '-' : '';
-    return sign + 'Rp' + Math.abs(num).toLocaleString('id-ID');
+    const abs = Math.abs(num);
+    return sign + 'Rp' + (NF_ID ? NF_ID.format(abs) : abs.toLocaleString('id-ID'));
   }
 
   function parseAmount(str) {
@@ -2899,16 +2901,22 @@
     showAuthStep('choose');
     document.getElementById('auth-error-choose').textContent = '';
     openModal('modal-auth');
+    if (window.CloudSync && CloudSync.prewarm) CloudSync.prewarm();   // pemanasan plugin: pemilih akun lebih cepat muncul
   }
 
   async function handleSheetGoogle() {
     const err = document.getElementById('auth-error-choose');
+    const btn = document.getElementById('btn-sheet-google');
+    if (btn && btn.dataset.busy) return;
     err.textContent = '';
+    const old = btn ? btn.innerHTML : '';
+    if (btn) { btn.dataset.busy = '1'; btn.classList.add('is-loading'); btn.innerHTML = '<span class="spin-dot"></span> Membuka pemilih akun…'; }
     try {
       await CloudSync.loginWithGoogle();
       closeModal('modal-auth');
       showToast('Berhasil masuk dengan Google.');
     } catch (e) { err.textContent = e.message; shake('#btn-sheet-google'); }
+    finally { if (btn) { delete btn.dataset.busy; btn.classList.remove('is-loading'); btn.innerHTML = old; } }
   }
 
   async function handleSheetSubmit(e) {

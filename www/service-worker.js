@@ -5,7 +5,7 @@
    Data tetap disimpan di IndexedDB, bukan di service worker ini.
    ============================================================ */
 
-const CACHE_NAME = 'bukukas-cache-v20';
+const CACHE_NAME = 'bukukas-cache-v28';
 const APP_SHELL = [
   './index.html',
   './style.css',
@@ -20,6 +20,10 @@ const APP_SHELL = [
   './group.js',
   './shell.js',
   './engage.js',
+  './widgets2.js',
+  './notifkit.js',
+  './homewidget.js',
+  './biz2.js',
   './assistant.js',
   './keluarga.js',
   './native.js',

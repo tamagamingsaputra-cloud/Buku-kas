@@ -21,7 +21,8 @@
   const svgI = (p, s) => `<svg viewBox="0 0 24 24" width="${s || 20}" height="${s || 20}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 
   /* ======================= PENGATURAN TERSIMPAN ======================= */
-  const WIDGET_IDS = ['clock', 'streak', 'allow', 'goal', 'bill', 'spend', 'top', 'tip'];
+  const OLD_IDS = ['clock', 'streak', 'allow', 'goal', 'bill', 'spend', 'top', 'tip'];
+  const WIDGET_IDS = OLD_IDS.slice();
   const WIDGET_NAMES = {
     clock: ['Jam & Sapaan', 'Waktu real-time dengan sapaan sesuai jam'],
     streak: ['Streak Nabung', 'Api beruntun kalau rajin menabung'],
@@ -32,16 +33,30 @@
     top: ['Si Paling Boros', 'Kategori terbesar bulan ini'],
     tip: ['Tips Receh', 'Tips hemat singkat yang ganti-ganti']
   };
+  const WIDGET_META = {
+    clock:  { g: 'linear-gradient(135deg,#FF9A3D,#FFCB5C)', ic: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' },
+    streak: { g: 'linear-gradient(135deg,#F97316,#EF4444)', ic: '<path d="M12 2.5c.6 3.1-1.7 4.6-3.2 6.5C7.3 10.9 6.5 12.6 6.5 14.6a5.5 5.5 0 0 0 11 0c0-2.2-1-3.8-2.2-5.2-.3 1.4-1 2.3-2 2.8.5-3.4-.3-6.9-1.3-9.7Z"/>' },
+    allow:  { g: 'linear-gradient(135deg,#059669,#34D399)', ic: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2.5"/>' },
+    goal:   { g: 'linear-gradient(135deg,#7C3AED,#3B82F6)', ic: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>' },
+    bill:   { g: 'linear-gradient(135deg,#0F766E,#14B8A6)', ic: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>' },
+    spend:  { g: 'linear-gradient(135deg,#1E3A8A,#2563EB)', ic: '<path d="M5 20V11M12 20V5M19 20v-6"/>' },
+    top:    { g: 'linear-gradient(135deg,#BE185D,#F472B6)', ic: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3Z"/>' },
+    tip:    { g: 'linear-gradient(135deg,#CA8A04,#FACC15)', ic: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z"/>' }
+  };
   const INTERVALS = [[1, '1 mnt'], [5, '5 mnt'], [15, '15 mnt'], [30, '30 mnt'], [60, '1 jam'], [180, '3 jam'], [360, '6 jam']];
 
+  const WIDGET_VER = 2;   // v2: 15 widget baru otomatis ikut bergilir untuk pengguna lama
   function widgetCfg() {
     const s = BK.loadSettings().widget || {};
+    let list = Array.isArray(s.list) && s.list.some((x) => WIDGET_IDS.includes(x)) ? s.list.filter((x) => WIDGET_IDS.includes(x)) : WIDGET_IDS.slice();
+    if ((s.ver || 1) < WIDGET_VER && Array.isArray(s.list)) list = WIDGET_IDS.filter((id) => list.includes(id) || !OLD_IDS.includes(id));
     return {
       off: !!s.off,
       mode: s.mode === 'fixed' ? 'fixed' : 'rotate',
       interval: INTERVALS.some((x) => x[0] === s.interval) ? s.interval : 5,
       fixed: WIDGET_IDS.includes(s.fixed) ? s.fixed : 'clock',
-      list: Array.isArray(s.list) && s.list.some((x) => WIDGET_IDS.includes(x)) ? s.list.filter((x) => WIDGET_IDS.includes(x)) : WIDGET_IDS.slice()
+      list,
+      ver: WIDGET_VER
     };
   }
   function saveWidgetCfg(patch) {
@@ -55,7 +70,9 @@
       days: Array.isArray(s.days) ? s.days.filter((x) => x >= 0 && x <= 6) : [0, 1, 2, 3, 4, 5, 6],
       remind: s.remind !== false,
       best: Number(s.best) || 0,
-      cel: s.cel || ''
+      cel: s.cel || '',
+      litSeen: s.litSeen === true,
+      fs: Number(s.fs) || 0
     };
   }
   function saveStreakCfg(patch) {
@@ -222,6 +239,37 @@
     return 'Udah malem. Catat dulu, abis itu bobo 😴';
   }
 
+  /** Ukuran api (0.38–1): menyusut tiap jam sejak 00:00 selama hari ini belum menabung;
+      kembali normal (1) begitu setoran tabungan hari ini tercatat. */
+  function flameSize(info, now) {
+    now = now || new Date();
+    if (!(info.streak > 0)) return 0;
+    if (info.todayDone || !info.todayScheduled) return 1;
+    const h = now.getHours() + now.getMinutes() / 60;
+    return Math.round((1 - 0.62 * (h / 24)) * 100) / 100;
+  }
+  let flUid = 0;
+  function flameHTML(lit, ignite, n, fs, snuff, from) {
+    const u = 'fl' + (++flUid);
+    const big = n >= 14 ? ' big' : '';
+    return `<div class="dw-flame ${lit ? 'lit' : 'off'}${ignite ? ' ignite' : ''}${snuff ? ' snuff' : ''}${big}" data-day="${todayISODate()}" role="img" aria-label="${lit ? 'Api streak menyala' : 'Api streak padam'}">
+      <div class="fl-body" style="--fs:${lit ? (from || fs || 1) : 1}"${from ? ` data-to="${fs}"` : ''}>
+      <span class="fl-halo"></span>
+      <svg viewBox="0 0 64 80" width="60" height="76" aria-hidden="true">
+        <defs>
+          <linearGradient id="${u}a" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#FF5B14"/><stop offset=".6" stop-color="#FF9F1C"/><stop offset="1" stop-color="#FFD166"/></linearGradient>
+          <linearGradient id="${u}b" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#FFB703"/><stop offset="1" stop-color="#FFF3B0"/></linearGradient>
+        </defs>
+        <path class="fl-out" fill="url(#${u}a)" d="M32 4C35 18 50 26 50 46C50 62 42 74 32 74C22 74 14 62 14 46C14 36 20 30 24 24C25 30 28 32 30 32C28 22 28 12 32 4Z"/>
+        <path class="fl-mid" fill="url(#${u}b)" d="M32 26C34 34 42 40 42 52C42 62 38 68 32 68C26 68 22 62 22 52C22 44 27 40 29 35C30 38 31 38 32 38C31 33 31 30 32 26Z"/>
+        <path class="fl-in" fill="#FFFBEA" d="M32 46C34 50 37 54 37 59C37 63 35 66 32 66C29 66 27 63 27 59C27 54 30 50 32 46Z"/>
+      </svg>
+      <i class="fl-sp s1"></i><i class="fl-sp s2"></i><i class="fl-sp s3"></i><i class="fl-sp s4"></i><i class="fl-ring"></i>
+      </div>
+      <span class="fl-smoke"><i></i><i></i></span>
+    </div>`;
+  }
+
   const RENDER = {
     clock() {
       const n = new Date(), h = n.getHours(), part = partOfDay(h);
@@ -234,24 +282,40 @@
         art
       };
     },
-    streak() {
+    streak(o) {
+      o = o || {};
       const info = streakInfo();
+      const lit = info.streak > 0;
       const dots = weekDots(info);
       let sub, cta = '';
       if (!info.cfg.days.length) sub = 'Belum ada hari nabung yang dipilih. Ketuk untuk atur.';
-      else if (!info.todayScheduled) sub = 'Hari ini libur nabung. Santai, apimu aman 😎';
+      else if (!info.todayScheduled) sub = lit ? 'Hari ini libur nabung. Santai, apimu aman 😎' : 'Hari ini libur nabung. Besok kita nyalain lagi ya 🪵';
       else if (info.todayDone) sub = 'Hari ini udah nabung. Mantap, pertahankan! 🔥';
       else {
-        sub = info.streak > 0 ? `Belum nabung hari ini. Setor dulu biar api ${info.streak} harimu nggak padam!` : 'Belum ada api. Mulai nabung hari ini yuk!';
+        sub = lit ? `Belum nabung hari ini. Setor dulu biar api ${info.streak} harimu nggak padam!` : 'Apinya lagi padam 🪵 Nabung hari ini buat nyalain lagi!';
         cta = '<button type="button" class="dw-cta" data-dw-save>Nabung sekarang</button>';
       }
+      // animasi api "muncul" hanya sekali: saat streak pertama kali menyala (atau menyala lagi setelah padam)
+      const seen = info.cfg.litSeen;
+      let ignite = false, snuff = false;
+      if (o.preview) ignite = lit;
+      else if (lit && !seen) { ignite = true; saveStreakCfg({ litSeen: true }); }
+      else if (!lit && seen) { snuff = true; saveStreakCfg({ litSeen: false, fs: 0 }); }
+      const fs = flameSize(info);
+      let from = 0;
+      if (lit && !o.preview) {
+        // api mengembang lagi (animasi tumbuh) saat setoran hari ini baru tercatat
+        if (info.cfg.fs && fs - info.cfg.fs > 0.04 && !ignite) from = info.cfg.fs;
+        if (info.cfg.fs !== fs) saveStreakCfg({ fs });
+      }
+      if (lit && !info.todayDone && info.todayScheduled && fs < 0.7) sub += ' Apinya makin kecil tiap jam ⏳';
       return {
-        cls: 'dw-streak', tag: 'STREAK NABUNG · ' + streakLevel(info.streak).toUpperCase(),
+        cls: 'dw-streak ' + (lit ? 'is-lit' : 'is-off'), tag: 'STREAK NABUNG · ' + streakLevel(info.streak).toUpperCase(),
         html: `<div class="dw-big">${info.streak}<small> hari beruntun</small></div>
           <div class="dw-sub">${sub}</div>
           <div class="dw-week" aria-hidden="true">${dots.map((d) => `<i class="wd ${d.st}"><b>${d.label}</b></i>`).join('')}</div>
           <div class="dw-sub dw-best">Rekor: ${info.best} hari</div>${cta}`,
-        art: FLAME
+        artHTML: flameHTML(lit, ignite, info.streak, o.preview ? 1 : fs, snuff, from)
       };
     },
     allow() {
@@ -301,6 +365,7 @@
     }
   };
 
+  BK.wx = { RENDER, WIDGET_IDS, WIDGET_NAMES, WIDGET_META, OLD_IDS, DAY_SHORT, DAY_NAMES, MONTHS, pad, isoOf, parseISO, addDays, rp, svgI, monthExpenses, last7, daysLeftInMonth, allowance, nearestGoal, nearestDue, ymNow, streakInfo, partOfDay, TIPS };
   let shownId = null;
   function currentWidgetId() {
     const cfg = widgetCfg();
@@ -309,6 +374,28 @@
     const slot = Math.floor(Date.now() / (cfg.interval * 60000));
     return list[slot % list.length];
   }
+  function cardMarkup(id, o) {
+    o = o || {};
+    const cfg = widgetCfg();
+    const w = RENDER[id](o);
+    const list = cfg.mode === 'rotate' ? (cfg.list.length ? cfg.list : WIDGET_IDS) : [];
+    const dots = !o.preview && list.length > 1 ? `<span class="dw-dots" aria-hidden="true">${list.map((x) => `<i class="${x === id ? 'on' : ''}"></i>`).join('')}</span>` : '';
+    const hint = o.preview ? 'Pratinjau' : (cfg.mode === 'rotate' ? `Bergilir tiap ${(INTERVALS.find((x) => x[0] === cfg.interval) || [0, '5 mnt'])[1]}` : 'Tampilan tetap') + ' · ketuk untuk atur';
+    let prog = '';
+    if (!o.preview && cfg.mode === 'rotate' && list.length > 1) {
+      const per = cfg.interval * 60000, el = Date.now() % per;
+      prog = `<i class="dw-prog" style="--from:${((el / per) * 100).toFixed(2)}%;animation-duration:${Math.max(200, per - el)}ms"></i>`;
+    }
+    const attrs = o.preview ? '' : ` role="button" tabindex="0" aria-label="${escapeHtml(WIDGET_NAMES[id][0])}. Ketuk untuk mengatur tampilan widget" data-dw="${id}"${w.go ? ` data-dw-go="${w.go}"` : ''}`;
+    const wcm = ((WIDGET_META[id] || {}).g || '').match(/#[0-9a-fA-F]{6}/g) || [];
+    const wcol = wcm.length ? ` style="--wc:${wcm[wcm.length > 1 ? 1 : 0]};--wc0:${wcm[0]}"` : '';
+    return `<div class="dw-card ${w.cls}${o.cls ? ' ' + o.cls : ''}"${wcol}${attrs}>
+      <span class="dw-glow g1"></span><span class="dw-glow g2"></span>
+      <div class="dw-body"><span class="dw-tag">${escapeHtml(w.tag)}</span>${w.html}</div>
+      ${w.artHTML ? `<div class="dw-art dw-art-x">${w.artHTML}</div>` : (w.art ? `<div class="dw-art">${svgI(w.art, 56)}</div>` : '')}
+      <div class="dw-foot">${dots}<span class="dw-hint">${hint}</span></div>${prog}
+    </div>`;
+  }
   function renderWidget(animate) {
     const host = $('dash-widget');
     if (!host) return;
@@ -316,23 +403,25 @@
     host.hidden = cfg.off;
     if (cfg.off) { shownId = null; return; }
     const id = currentWidgetId();
-    const w = RENDER[id]();
-    const list = cfg.mode === 'rotate' ? (cfg.list.length ? cfg.list : WIDGET_IDS) : [];
-    const dots = list.length > 1 ? `<span class="dw-dots" aria-hidden="true">${list.map((x) => `<i class="${x === id ? 'on' : ''}"></i>`).join('')}</span>` : '';
-    const hint = cfg.mode === 'rotate' ? `Bergilir tiap ${(INTERVALS.find((x) => x[0] === cfg.interval) || [0, '5 mnt'])[1]}` : 'Tampilan tetap';
     const wasId = shownId;
-    host.innerHTML = `<div class="dw-card ${w.cls}${animate && wasId !== id ? ' dw-in' : ''}" role="button" tabindex="0" aria-label="${escapeHtml(WIDGET_NAMES[id][0])}. Ketuk untuk mengatur tampilan widget" data-dw="${id}"${w.go ? ` data-dw-go="${w.go}"` : ''}>
-      <span class="dw-glow g1"></span><span class="dw-glow g2"></span>
-      <div class="dw-body"><span class="dw-tag">${escapeHtml(w.tag)}</span>${w.html}</div>
-      ${w.art ? `<div class="dw-art">${svgI(w.art, 56)}</div>` : ''}
-      <div class="dw-foot">${dots}<span class="dw-hint">${hint} · ketuk untuk atur</span></div>
-    </div>`;
+    host.innerHTML = cardMarkup(id, { cls: animate && wasId !== id ? 'dw-in' : '' });
     shownId = id;
+    const gb = host.querySelector('.fl-body[data-to]');
+    if (gb) { void gb.offsetWidth; requestAnimationFrame(() => gb.style.setProperty('--fs', gb.dataset.to)); }
   }
   function tickWidget() {
     if (document.hidden || state.currentView !== 'dashboard' || !$('dash-widget') || $('dash-widget').hidden) return;
     const cfg = widgetCfg();
     if (!cfg.off && currentWidgetId() !== shownId) { renderWidget(true); return; }
+    if (shownId === 'streak') {
+      const fl = document.querySelector('#dash-widget .dw-flame');
+      const info = streakInfo();
+      const lit = info.streak > 0;
+      if (!fl || fl.dataset.day !== todayISODate() || fl.classList.contains('lit') !== lit) { renderWidget(false); return; }
+      const body = fl.querySelector('.fl-body');
+      const fs = flameSize(info);
+      if (body && lit && String(body.style.getPropertyValue('--fs')) !== String(fs)) body.style.setProperty('--fs', fs);
+    }
     if (shownId === 'clock') {
       const n = new Date();
       const t = $('dw-time'), s = $('dw-sec');
@@ -345,29 +434,56 @@
 
   /* ======================= PENGATURAN WIDGET (sheet) ======================= */
   function chip(attr, on, label) { return `<button type="button" class="chip${on ? ' active' : ''}" ${attr} aria-pressed="${on}">${label}</button>`; }
+  let pvTimer = null, pvId = null;
+  function tile(id, on, attr, radio) {
+    const m = WIDGET_META[id];
+    return `<button type="button" class="wp-tile${on ? ' on' : ''}" ${attr}="${id}" aria-pressed="${on}">
+      <span class="wp-ic" style="background:${m.g}">${svgI(m.ic, 22)}</span>
+      <span class="wp-tx"><b>${WIDGET_NAMES[id][0]}</b><small>${WIDGET_NAMES[id][1]}</small></span>
+      <span class="wp-ck${radio ? ' rad' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    </button>`;
+  }
+  /** Putar pratinjau animasi widget (±1,8 dtk) di panel atas sheet. */
+  function playPreview(id) {
+    const box = $('wp-preview');
+    if (!box || !RENDER[id]) return;
+    clearTimeout(pvTimer);
+    pvId = id;
+    box.classList.remove('done');
+    box.innerHTML = `<div class="wp-pv-head"><span class="wp-pv-lbl"><i class="wp-live"></i>Pratinjau · ${escapeHtml(WIDGET_NAMES[id][0])}</span><button type="button" class="wp-replay" id="wp-replay" aria-label="Putar ulang pratinjau">↻ Ulang</button></div>
+      <div class="wp-pv-stage">${cardMarkup(id, { preview: true, cls: 'dw-play' })}</div>
+      <div class="wp-pv-bar"><i></i></div>`;
+    pvTimer = setTimeout(() => { box.classList.add('done'); const l = box.querySelector('.wp-pv-lbl'); if (l) l.innerHTML = '<i class="wp-live ok"></i>Begini tampilannya · ' + escapeHtml(WIDGET_NAMES[id][0]); }, 1800);
+  }
   function renderWidgetSettings() {
     const cfg = widgetCfg(), st = streakCfg(), info = streakInfo();
     const body = $('widget-settings-body');
     if (!body) return;
+    const sc = body.closest('.modal-sheet'); const top0 = sc ? sc.scrollTop : 0;
     body.innerHTML = `
+      <div class="wp-preview" id="wp-preview"${cfg.off ? ' hidden' : ''}></div>
       <div class="ws-block">
         <div class="ws-row"><span><b>Tampilkan widget</b><small>Area di bawah kartu saldo</small></span>
           <button class="switch" id="ws-on" role="switch" aria-checked="${!cfg.off}"><span class="switch-knob"></span></button></div>
       </div>
       <div class="ws-block"${cfg.off ? ' hidden' : ''} id="ws-main">
         <div class="ws-title">Cara tampil</div>
-        <div class="seg-mini ws-seg" role="group">
-          <button type="button" class="segment${cfg.mode === 'rotate' ? ' active' : ''}" data-ws-mode="rotate">Bergilir</button>
-          <button type="button" class="segment${cfg.mode === 'fixed' ? ' active' : ''}" data-ws-mode="fixed">Satu tetap</button>
+        <div class="wp-modes" role="group">
+          <button type="button" class="wp-mode${cfg.mode === 'rotate' ? ' on' : ''}" data-ws-mode="rotate">
+            <span class="wp-mi">${svgI('<path d="M20 7h-9a5 5 0 0 0-5 5v1"/><path d="M17 4l3 3-3 3"/><path d="M4 17h9a5 5 0 0 0 5-5v-1"/><path d="M7 20l-3-3 3-3"/>', 22)}</span>
+            <b>Bergilir</b><small>Ganti otomatis</small></button>
+          <button type="button" class="wp-mode${cfg.mode === 'fixed' ? ' on' : ''}" data-ws-mode="fixed">
+            <span class="wp-mi">${svgI('<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z"/>', 22)}</span>
+            <b>Satu tetap</b><small>Selalu sama</small></button>
         </div>
         ${cfg.mode === 'rotate' ? `
           <div class="ws-title">Ganti tiap</div>
           <div class="ws-chips">${INTERVALS.map((x) => chip(`data-ws-int="${x[0]}"`, cfg.interval === x[0], x[1])).join('')}</div>
-          <div class="ws-title">Widget yang ikut bergilir</div>
-          <div class="ws-list">${WIDGET_IDS.map((id) => `<button type="button" class="ws-opt${cfg.list.includes(id) ? ' on' : ''}" data-ws-inc="${id}" aria-pressed="${cfg.list.includes(id)}"><span class="ws-chk"></span><span><b>${WIDGET_NAMES[id][0]}</b><small>${WIDGET_NAMES[id][1]}</small></span></button>`).join('')}</div>`
+          <div class="ws-title">Widget yang ikut bergilir <span class="ws-pill">${cfg.list.length} dipilih</span></div>
+          <div class="wp-grid">${WIDGET_IDS.map((id) => tile(id, cfg.list.includes(id), 'data-ws-inc', false)).join('')}</div>`
         : `
           <div class="ws-title">Pilih satu widget</div>
-          <div class="ws-list">${WIDGET_IDS.map((id) => `<button type="button" class="ws-opt${cfg.fixed === id ? ' on' : ''}" data-ws-fix="${id}" aria-pressed="${cfg.fixed === id}"><span class="ws-rad"></span><span><b>${WIDGET_NAMES[id][0]}</b><small>${WIDGET_NAMES[id][1]}</small></span></button>`).join('')}</div>`}
+          <div class="wp-grid">${WIDGET_IDS.map((id) => tile(id, cfg.fixed === id, 'data-ws-fix', true)).join('')}</div>`}
       </div>
       <div class="ws-block ws-streak">
         <div class="ws-title">🔥 Streak menabung <span class="ws-pill">${info.streak} hari · rekor ${info.best}</span></div>
@@ -379,12 +495,15 @@
       </div>`;
     const note = $('ws-remind-note');
     if (note) note.textContent = NATIVE ? (notif.isOn() ? '' : 'Notifikasi HP belum aktif. Menyalakan pengingat akan meminta izin notifikasi.') : 'Pengingat berjalan di bilah notifikasi saat memakai APK. Di browser, pengingat hanya muncul saat aplikasi terbuka.';
+    if (!cfg.off) playPreview(cfg.mode === 'fixed' ? cfg.fixed : ((pvId && cfg.list.includes(pvId)) ? pvId : (cfg.list[0] || 'clock')));
+    if (sc) sc.scrollTop = top0;
   }
   function bindWidgetSettings() {
     const body = $('widget-settings-body');
     body.addEventListener('click', async (e) => {
       const t = e.target;
       let el;
+      if (t.closest('#wp-replay')) { playPreview(pvId || widgetCfg().fixed); return; }
       if (t.closest('#ws-on')) { const c = widgetCfg(); saveWidgetCfg({ off: !c.off }); }
       else if ((el = t.closest('[data-ws-mode]'))) saveWidgetCfg({ mode: el.dataset.wsMode });
       else if ((el = t.closest('[data-ws-int]'))) saveWidgetCfg({ interval: Number(el.dataset.wsInt) });
@@ -394,7 +513,8 @@
         if (!list.length) { showToast('Minimal satu widget harus ikut bergilir.'); return; }
         list = WIDGET_IDS.filter((x) => list.includes(x));
         saveWidgetCfg({ list });
-      } else if ((el = t.closest('[data-ws-fix]'))) saveWidgetCfg({ fixed: el.dataset.wsFix });
+        pvId = el.dataset.wsInc;
+      } else if ((el = t.closest('[data-ws-fix]'))) { saveWidgetCfg({ fixed: el.dataset.wsFix }); pvId = el.dataset.wsFix; }
       else if ((el = t.closest('[data-ws-day]'))) {
         const s = streakCfg(), d = Number(el.dataset.wsDay);
         const days = s.days.includes(d) ? s.days.filter((x) => x !== d) : s.days.concat([d]);
@@ -430,8 +550,10 @@
     let el = $('bk-banner');
     if (!el) { el = document.createElement('div'); el.id = 'bk-banner'; el.className = 'bk-banner'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
     clearTimeout(bannerTimer);
-    el.className = 'bk-banner ' + (BANNER_KIND[o.kind] || 'bn-info');
-    el.innerHTML = `<span class="bn-ic">${svgI(o.kind === 'streak' || o.kind === 'win' ? FLAME : '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/>', 22)}</span>
+    const nk = window.BKNK && window.BKNK.byId[o.kind];
+    el.className = 'bk-banner ' + (nk ? 'bn-nk' : (BANNER_KIND[o.kind] || 'bn-info'));
+    el.style.cssText = nk ? `--bn1:${nk.color};--bn2:${nk.color2}` : '';
+    el.innerHTML = `<span class="bn-ic"${nk ? ` data-a="${nk.anim}"` : ''}>${svgI(nk ? `<path d="${nk.glyph}"/>` : (o.kind === 'streak' || o.kind === 'win' ? FLAME : '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/>'), 22)}</span>
       <span class="bn-tx"><b>${escapeHtml(o.title)}</b><small>${escapeHtml(o.body || '')}</small></span><i class="bn-bar"></i>`;
     el.onclick = () => { el.classList.remove('show'); if (o.go) go(o.go); };
     void el.offsetWidth;
@@ -467,6 +589,7 @@
     let chReady = false;
     const lnp = () => BKNative.plugin('LocalNotifications');
 
+    function nkOn(k) { return window.BKNK && window.BKNK.isOn ? window.BKNK.isOn(k) : true; }
     function enabledFlag() { return BK.loadSettings().notif === true; }
     function isOn() {
       if (!enabledFlag()) return false;
@@ -495,7 +618,8 @@
     async function ensureChannels() {
       if (!NATIVE || chReady) return;
       const L = lnp();
-      for (const c of Object.values(CH)) {
+      const chans = window.BKNK ? window.BKNK.CHANNELS : Object.values(CH);
+      for (const c of chans) {
         try { await L.createChannel({ id: c.id, name: c.name, description: c.description, importance: c.importance, visibility: 1, vibration: true, lights: true, lightColor: c.color }); } catch (e) { /* abaikan */ }
       }
       chReady = true;
@@ -554,7 +678,7 @@
       };
       // 1) streak
       const cfg = streakCfg();
-      if (cfg.remind && cfg.days.length) {
+      if (cfg.remind && cfg.days.length && nkOn('streak')) {
         const dep = depositDates();
         for (let i = 0; i < 7; i++) {
           const d = addDays(todayD, i);
@@ -572,11 +696,12 @@
         const due = parseISO(b.dueDate), days = Math.round((due - todayD) / 864e5);
         const amt = rp(b.amount);
         if (days < 0) {
-          push(at(addDays(todayD, 0), 9, 0), 'bill', `${b.name} udah nunggak ${-days} hari 😬`, `${amt} belum dibayar. Buruan beresin biar nggak makin pusing.`, 'tagihan');
-          push(at(addDays(todayD, 1), 9, 0), 'bill', `${b.name} masih nunggak 😬`, `${amt} belum lunas. Bayar sekarang yuk.`, 'tagihan');
+          push(at(addDays(todayD, 0), 9, 0), 'bill_late', `${b.name} udah nunggak ${-days} hari 😬`, `${amt} belum dibayar. Buruan beresin biar nggak makin pusing.`, 'tagihan');
+          push(at(addDays(todayD, 1), 9, 0), 'bill_late', `${b.name} masih nunggak 😬`, `${amt} belum lunas. Bayar sekarang yuk.`, 'tagihan');
         } else {
-          if (days >= 1 && days <= 14) push(at(addDays(due, -1), 19, 0), 'bill', `Besok deadline ${b.name} ⏳`, `${amt}. Siapin duitnya dari sekarang, jangan sampai kena denda!`, 'tagihan');
-          if (days <= 14) push(at(due, 9, 0), 'bill', `Hari H nih, ${b.name}! 😤`, `Tagihan ${amt} jatuh tempo hari ini. Bayar dulu biar hati tenang.`, 'tagihan');
+          if (days >= 3 && days <= 14) { const t3 = window.BKNK && window.BKNK.sample ? null : null; void t3; push(at(addDays(due, -3), 10, 0), 'bill_h3', `3 hari lagi: ${b.name} 📅`, `${amt} jatuh tempo. Mulai sisihin dari sekarang biar anti panik!`, 'tagihan'); }
+          if (days >= 1 && days <= 14) push(at(addDays(due, -1), 19, 0), 'bill_h1', `Besok deadline ${b.name} ⏳`, `${amt}. Siapin duitnya dari sekarang, jangan sampai kena denda!`, 'tagihan');
+          if (days <= 14) push(at(due, 9, 0), 'bill_today', `Hari H nih, ${b.name}! 😤`, `Tagihan ${amt} jatuh tempo hari ini. Bayar dulu biar hati tenang.`, 'tagihan');
         }
       });
       // 3) utang / piutang
@@ -585,14 +710,16 @@
         const amt = rp(BK.debtRemaining(d));
         const owe = d.type === 'owe';
         if (days < 0) {
-          push(at(todayD, 9, 30), 'debt', owe ? `Utang ke ${d.person} udah lewat tempo 😅` : `${d.person} belum bayar nih 🧾`, `${amt} sudah lewat ${-days} hari. ${owe ? 'Segera dilunasin ya, jaga kepercayaan.' : 'Chat sopan aja, jangan galak-galak 😄'}`, 'hutang');
+          push(at(todayD, 9, 30), owe ? 'debt_owe' : 'debt_lent', owe ? `Utang ke ${d.person} udah lewat tempo 😅` : `${d.person} belum bayar nih 🧾`, `${amt} sudah lewat ${-days} hari. ${owe ? 'Segera dilunasin ya, jaga kepercayaan.' : 'Chat sopan aja, jangan galak-galak 😄'}`, 'hutang');
         } else if (days <= 14) {
-          if (days >= 1) push(at(addDays(due, -1), 18, 30), 'debt', owe ? `Besok bayar utang ke ${d.person} 💳` : `Besok waktunya nagih ${d.person} 🧾`, `${amt}. ${owe ? 'Pastikan saldo cukup ya.' : 'Ingetin pelan-pelan biar tetap akrab.'}`, 'hutang');
-          push(at(due, 9, 30), 'debt', owe ? `Hari ini jatuh tempo utang ke ${d.person} 💳` : `Hari ini ${d.person} harus bayar 🧾`, `${amt}. ${owe ? 'Bayar sekarang biar tidur nyenyak.' : 'Waktunya tagih dengan senyum.'}`, 'hutang');
+          if (days >= 1) push(at(addDays(due, -1), 18, 30), owe ? 'debt_owe' : 'debt_lent', owe ? `Besok bayar utang ke ${d.person} 💳` : `Besok waktunya nagih ${d.person} 🧾`, `${amt}. ${owe ? 'Pastikan saldo cukup ya.' : 'Ingetin pelan-pelan biar tetap akrab.'}`, 'hutang');
+          push(at(due, 9, 30), owe ? 'debt_owe' : 'debt_lent', owe ? `Hari ini jatuh tempo utang ke ${d.person} 💳` : `Hari ini ${d.person} harus bayar 🧾`, `${amt}. ${owe ? 'Bayar sekarang biar tidur nyenyak.' : 'Waktunya tagih dengan senyum.'}`, 'hutang');
         }
       });
-      list.sort((a, b) => a.when - b.when);
-      return list.slice(0, 55);
+      const keep = list.filter((x) => nkOn(x.kind));
+      if (window.BKNK && window.BKNK.extra) { try { window.BKNK.extra(now).forEach((x) => keep.push(x)); } catch (e) { /* abaikan */ } }
+      keep.sort((a, b) => a.when - b.when);
+      return keep.slice(0, 90);
     }
 
     async function reschedule(force) {
@@ -611,17 +738,10 @@
           await ensureChannels();
           await cancelAll();
           if (!items.length) { lastSig = sig; return; }
-          const notifications = items.map((x, i) => ({
-            id: i + 1,
-            title: x.title,
-            body: x.body,
-            largeBody: x.body,
-            summaryText: 'Buku Kas',
-            schedule: { at: x.when, allowWhileIdle: true },
-            channelId: CH[x.kind].id,
-            smallIcon: 'ic_stat_bk',
-            iconColor: CH[x.kind].color,
-            extra: { go: x.go, kind: x.kind }
+          const notifications = items.map((x, i) => (window.BKNK ? window.BKNK.native(x, i + 1) : {
+            id: i + 1, title: x.title, body: x.body, largeBody: x.body, summaryText: 'Buku Kas',
+            schedule: { at: x.when, allowWhileIdle: true }, channelId: CH.info.id,
+            smallIcon: 'ic_stat_bk', largeIcon: 'ic_notif_large', iconColor: CH.info.color, extra: { go: x.go, kind: x.kind }
           }));
           await lnp().schedule({ notifications });
           lastSig = sig;
@@ -653,12 +773,29 @@
       if (NATIVE) {
         try {
           await ensureChannels();
-          await lnp().schedule({ notifications: [{ id: 9001, title: 'Tes notifikasi Buku Kas 🔥', body: 'Kalau ini muncul di bilah notifikasi, pengingat nabung & tagihan udah siap jalan. Mantap!', largeBody: 'Kalau ini muncul di bilah notifikasi, pengingat nabung & tagihan udah siap jalan. Mantap!', summaryText: 'Buku Kas', schedule: { at: new Date(Date.now() + 4000), allowWhileIdle: true }, channelId: CH.streak.id, smallIcon: 'ic_stat_bk', iconColor: CH.streak.color, extra: { go: 'save', kind: 'streak' } }] });
+          await lnp().schedule({ notifications: [{ id: 9001, title: 'Tes notifikasi Buku Kas 🔥', body: 'Kalau ini muncul di bilah notifikasi, pengingat nabung & tagihan udah siap jalan. Mantap!', largeBody: 'Kalau ini muncul di bilah notifikasi, pengingat nabung & tagihan udah siap jalan. Mantap!', summaryText: 'Buku Kas', schedule: { at: new Date(Date.now() + 4000), allowWhileIdle: true }, channelId: CH.streak.id, smallIcon: 'ic_stat_bk', largeIcon: 'ic_notif_large', iconColor: CH.streak.color, extra: { go: 'save', kind: 'streak' } }] });
           showToast('Notifikasi contoh muncul 4 detik lagi. Boleh tutup aplikasi.');
           return true;
         } catch (e) { showToast('Gagal mengirim notifikasi contoh.'); return false; }
       }
       webShow('Tes notifikasi Buku Kas', 'Notifikasi browser aktif.', 'test');
+      return true;
+    }
+    /** kirim contoh satu jenis notifikasi (muncul ±4 dtk lagi di bilah notifikasi HP) */
+    async function sendKind(kind) {
+      if (!window.BKNK) return false;
+      if (!isOn()) { const ok = await ensure(); if (!ok) { showToast('Izin notifikasi belum diberikan.'); return false; } }
+      const smp = window.BKNK.sample(kind);
+      if (NATIVE) {
+        try {
+          await ensureChannels();
+          await lnp().schedule({ notifications: [window.BKNK.native(smp, 9100 + Math.floor(Math.random() * 800))] });
+          showToast('Contoh "' + window.BKNK.meta(kind).label + '" muncul 4 detik lagi. Boleh tutup aplikasi.');
+          return true;
+        } catch (e) { showToast('Gagal mengirim notifikasi contoh.'); return false; }
+      }
+      webShow(smp.title, smp.body, 'nk-' + kind);
+      showToast('Contoh dikirim lewat notifikasi browser.');
       return true;
     }
     async function init() {
@@ -677,7 +814,7 @@
       } catch (e) { /* abaikan */ }
       if (isOn()) { await ensureChannels(); reschedule(false); }
     }
-    return { isOn, updateSwitch, toggle, ensure, reschedule, test, init, refreshPerm, requestPerm };
+    return { isOn, updateSwitch, toggle, ensure, reschedule, test, sendKind, init, refreshPerm, requestPerm };
   })();
   BK.notif = notif;
 
@@ -961,7 +1098,7 @@
     setInterval(tickWidget, 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickWidget(); inAppStreakNudge(); notif.reschedule(false); } });
     renderWidget(false);
-    notif.init();
+    setTimeout(() => notif.init(), 2500);   // bridge native & penjadwalan notifikasi ditunda: startup lebih ringan
     setTimeout(inAppStreakNudge, 3500);
   }
   // script.js menjalankan init() pada DOMContentLoaded (data dimuat async); tunggu sebentar agar elemen & state siap

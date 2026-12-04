@@ -16,14 +16,45 @@
     return window.BUKUKAS_FIREBASE_READY === true && typeof firebase !== 'undefined';
   }
 
-  /* Cache offline Firestore (dipakai fitur Keluarga): catatan tetap terbaca/tertulis saat offline.
-     Harus dipanggil sebelum operasi Firestore pertama; gagal diam-diam bila tidak didukung. */
-  try {
-    if (ready() && !window.__bkPersist) {
-      window.__bkPersist = true;
-      firebase.firestore().enablePersistence({ synchronizeTabs: true }).catch(function () { /* tab lain/ tidak didukung: tetap online-only */ });
-    }
-  } catch (e) { /* abaikan */ }
+  /* Firestore dimuat MALAS (344KB): tidak ikut memperlambat startup aplikasi.
+     Cache offline diaktifkan sekali, tepat sebelum pemakaian Firestore pertama. */
+  let dbPromise = null;
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      const el = document.createElement('script');
+      el.src = src; el.async = true;
+      el.onload = resolve;
+      el.onerror = function () { reject(new Error('Modul cloud gagal dimuat. Periksa koneksi internet.')); };
+      document.head.appendChild(el);
+    });
+  }
+  function getDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = (async function () {
+      if (!ready()) throw new Error('Firebase belum dikonfigurasi.');
+      if (!firebase.firestore) await loadScript('vendor/firebase/firebase-firestore-compat.js');
+      const db = firebase.firestore();
+      if (!window.__bkPersist) {
+        window.__bkPersist = true;
+        try { db.enablePersistence({ synchronizeTabs: true }).catch(function () { /* tab lain/tidak didukung: tetap online-only */ }); } catch (e) { /* abaikan */ }
+      }
+      return db;
+    })().catch(function (e) { dbPromise = null; throw e; });
+    return dbPromise;
+  }
+
+  /* Error asli dari plugin Google native (play-services-auth): code "10" => message "10: " (kosong) */
+  function friendlyNativeError(err) {
+    const raw = String((err && (err.code || err.errorMessage)) || '') + ' ' + String((err && err.message) || '');
+    const m = raw.match(/\b(10|12500|12501|12502|7|8|16|17)\b/);
+    const code = m ? m[1] : '';
+    if (/cancel|dibatalkan|12501|SIGN_IN_CANCELLED/i.test(raw) && code !== '10') return 'Login Google dibatalkan.';
+    if (code === '10') return 'Login Google ditolak (kode 10): Google belum mengenali tanda tangan (SHA-1) aplikasi ini. Daftarkan SHA-1 debug.keystore di Firebase → Project settings → aplikasi Android → Add fingerprint, unduh ulang google-services.json, lalu build ulang. Panduan: PETUNJUK-GOOGLE-LOGIN.md. Sementara itu kamu tetap bisa masuk dengan Email.';
+    if (code === '12500') return 'Login Google gagal (kode 12500). Pastikan Google Play Services terbaru & provider Google aktif di Firebase Authentication.';
+    if (code === '7' || code === '8') return 'Tidak bisa terhubung ke Google. Periksa koneksi internet lalu coba lagi.';
+    if (/network/i.test(raw)) return 'Gagal terhubung — periksa koneksi internet.';
+    return (err && err.message && !/^\s*\d+:?\s*$/.test(err.message)) ? err.message : 'Login Google gagal' + (code ? ' (kode ' + code + ')' : '') + '. Coba lagi atau masuk dengan Email.';
+  }
 
   function friendlyAuthError(err) {
     const code = err && err.code ? err.code : '';
@@ -142,6 +173,8 @@
 
   const CloudSync = {
     isReady: ready,
+    prewarm: function () { try { if (isNative()) nativeAuthPlugin().getCurrentUser().catch(function () {}); } catch (e) { /* abaikan */ } },
+    loadFirestore: getDb,
 
     validateEmail: validateEmail,
     validatePassword: validatePassword,
@@ -213,7 +246,9 @@
       try {
         let user = null;
         if (isNative()) {
-          const res = await nativeAuthPlugin().signInWithGoogle({ skipNativeAuth: true });
+          let res;
+          try { res = await nativeAuthPlugin().signInWithGoogle({ skipNativeAuth: true }); }
+          catch (ne) { throw new Error(friendlyNativeError(ne)); }
           const idToken = res && res.credential && res.credential.idToken;
           if (!idToken) throw new Error('Login Google dibatalkan.');
           const cred = await firebase.auth().signInWithCredential(firebase.auth.GoogleAuthProvider.credential(idToken));
@@ -234,10 +269,13 @@
           const cred = await firebase.auth().signInWithPopup(provider);
           user = cred.user;
         }
-        await firebase.firestore().collection('users').doc(user.uid).set({
-          email: user.email || '',
-          createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
+        // Catat profil di latar belakang: login tidak menunggu Firestore
+        getDb().then(function (db) {
+          return db.collection('users').doc(user.uid).set({
+            email: user.email || '',
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+          }, { merge: true });
+        }).catch(function () { /* tidak kritis */ });
         return user;
       } catch (err) {
         throw new Error(err && err.code ? friendlyAuthError(err) : (err && err.message) || 'Terjadi kesalahan, coba lagi.');
@@ -250,7 +288,8 @@
       const user = firebase.auth().currentUser;
       if (!user) return;
       await user.updateProfile({ displayName: name });
-      await firebase.firestore().collection('users').doc(user.uid).set({
+      const db = await getDb();
+      await db.collection('users').doc(user.uid).set({
         username: name,
         usernameSet: true
       }, { merge: true });
@@ -261,7 +300,8 @@
       if (!ready()) return null;
       const user = firebase.auth().currentUser;
       if (!user) return null;
-      const doc = await firebase.firestore().collection('users').doc(user.uid).get();
+      const db = await getDb();
+      const doc = await db.collection('users').doc(user.uid).get();
       const data = doc.exists ? doc.data() : null;
       return data && data.usernameSet && data.username ? data.username : null;
     },
@@ -309,7 +349,8 @@
       const user = firebase.auth().currentUser;
       if (!user) throw new Error('Kamu belum masuk.');
       const snapshot = await DB.exportAll();
-      await firebase.firestore().collection('users').doc(user.uid).set({
+      const db = await getDb();
+      await db.collection('users').doc(user.uid).set({
         backup: snapshot,
         backupUpdatedAt: firebase.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
@@ -321,7 +362,8 @@
       if (!ready()) throw new Error('Firebase belum dikonfigurasi.');
       const user = firebase.auth().currentUser;
       if (!user) throw new Error('Kamu belum masuk.');
-      const doc = await firebase.firestore().collection('users').doc(user.uid).get();
+      const db = await getDb();
+      const doc = await db.collection('users').doc(user.uid).get();
       if (!doc.exists || !doc.data().backup) {
         throw new Error('Belum ada cadangan di cloud untuk akun ini.');
       }

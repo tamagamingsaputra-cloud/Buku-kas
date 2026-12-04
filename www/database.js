@@ -205,7 +205,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
 const ENUM_RE = /^[a-z_]{1,24}$/;
 
 /* Daftar bersarang yang boleh ada di dalam satu data (dengan batas jumlah). */
-const NESTED_LIMITS = { payments: 500, lines: 100, members: 300, entries: 5000 };
+const NESTED_LIMITS = { payments: 500, lines: 100, members: 300, entries: 5000, winners: 300, duty: 400 };
 
 function cleanRecord(rec, depth) {
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
@@ -245,7 +245,7 @@ const BACKUP_SHAPES = {
   items:        { str: { name: 'Barang', sku: '', unit: 'pcs', note: '', createdAt: '' }, num: { buyPrice: 0, sellPrice: 0, openingStock: 0, minStock: 0 } },
   stockmoves:   { str: { itemId: '', kind: 'in', note: '', refId: '', createdAt: '' }, num: { qty: 0, unitCost: 0 }, needDate: 'date' },
   sales:        { str: { customer: '', walletId: '', method: 'cash', note: '', createdAt: '' }, num: { subtotal: 0, discount: 0, tax: 0, total: 0, cost: 0, paid: 0 }, needDate: 'date' },
-  groups:       { str: { name: 'Kelompok', kind: 'kas', repeat: 'monthly', startDate: '', note: '', createdAt: '' }, num: { dues: 0 } }
+  groups:       { str: { name: 'Kelompok', kind: 'kas', repeat: 'monthly', startDate: '', note: '', createdAt: '' }, num: { dues: 0, target: 0 } }
 };
 function shapeRecord(name, rec) {
   const shape = BACKUP_SHAPES[name];
@@ -266,10 +266,14 @@ function shapeRecord(name, rec) {
     rec.lines = rec.lines.filter((l) => typeof l.qty === 'number' && typeof l.price === 'number' && typeof l.itemId === 'string');
   }
   if (name === 'groups') {
-    if (!['kas', 'arisan', 'iuran', 'patungan'].includes(rec.kind)) rec.kind = 'kas';
+    if (!['kas', 'arisan', 'iuran', 'patungan', 'kelas', 'rt', 'tabungan', 'acara', 'organisasi'].includes(rec.kind)) rec.kind = 'kas';
     if (!['weekly', 'monthly', 'once'].includes(rec.repeat)) rec.repeat = 'monthly';
     if (!Array.isArray(rec.members)) rec.members = [];
     if (!Array.isArray(rec.entries)) rec.entries = [];
+    if (!Array.isArray(rec.winners)) rec.winners = [];
+    rec.winners = rec.winners.filter((w) => typeof w.memberId === 'string' && typeof w.date === 'string');
+    if (!Array.isArray(rec.duty)) rec.duty = [];
+    rec.duty = rec.duty.filter((x) => typeof x.memberId === 'string' && typeof x.day === 'number' && x.day >= 0 && x.day <= 6);
     rec.members = rec.members.filter((m) => typeof m.name === 'string');
     rec.entries = rec.entries.filter((e) => typeof e.amount === 'number' && typeof e.date === 'string');
   }

@@ -64,6 +64,7 @@
       else if (f.type === 'money') input = `<div class="amount-input"><span class="amount-prefix">Rp</span><input type="text" inputmode="numeric" id="${id}" placeholder="0"${req} /></div>`;
       else if (f.type === 'number') input = `<input type="text" inputmode="decimal" id="${id}" placeholder="${escapeHtml(f.placeholder || '0')}"${req} />`;
       else if (f.type === 'date') input = `<input type="date" id="${id}"${req} />`;
+      else if (f.type === 'textarea') input = `<textarea id="${id}" rows="${f.rows || 4}" maxlength="${f.max || 2000}" placeholder="${escapeHtml(f.placeholder || '')}"></textarea>`;
       else input = `<input type="text" id="${id}" maxlength="${f.max || 60}" placeholder="${escapeHtml(f.placeholder || '')}"${req} />`;
       return `<label class="field"${f.hidden ? ' hidden' : ''}><span class="field-label">${escapeHtml(f.label)}</span>${input}${f.hint ? `<span class="field-hint">${escapeHtml(f.hint)}</span>` : ''}</label>`;
     }).join('');
@@ -398,42 +399,164 @@
     };
   }
 
-  const stat = (label, v, cls) => `<div class="biz-stat"><span class="bk-stat-label">${label}</span><b class="${cls || ''}">${v < 0 ? '−' : ''}${formatRupiah(Math.abs(v))}</b></div>`;
+  /* ======================= TAMPILAN (putaran #4: dirombak total) ======================= */
+  const ICO = {
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5V8Z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+    cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 7H6"/>',
+    receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>', users: '<path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20"/><circle cx="9.5" cy="8" r="3.5"/><path d="M21 20v-1.5a4 4 0 0 0-3-3.9M15.5 4.2a3.5 3.5 0 0 1 0 7.6"/>',
+    share: '<circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.8l7.4-4.3M8.3 13.2l7.4 4.3"/>', target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>', warn: '<path d="M12 3l10 18H2L12 3Z"/><path d="M12 10v5M12 18v.01"/>',
+    coin: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1 1.3-1.8 3-1.8s3 .8 3 1.8-1.3 1.7-3 2.3-3 1.2-3 2.2 1.3 1.8 3 1.8 3-.8 3-1.8"/>',
+    trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>', edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/>'
+  };
+  const svg = (p, s) => `<svg viewBox="0 0 24 24" width="${s || 18}" height="${s || 18}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const rp = (v) => (v < 0 ? '−' : '') + formatRupiah(Math.abs(v));
+  const PERIODS = [['today', 'Hari ini'], ['month', 'Bulan ini'], ['last', 'Bulan lalu'], ['all', 'Semua']];
+  const AV = ['#3B82F6', '#8B5CF6', '#EC4899', '#F59E0B', '#10B981', '#EF4444', '#14B8A6', '#6366F1'];
+  const avColor = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV[h % AV.length]; };
+  const initials = (s) => String(s || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  let stokQ = '', stokLow = false, custFilter = '';
+
+  function bizTarget() { const s = BK.loadSettings(); return Number(s.bizTarget) > 0 ? Number(s.bizTarget) : 0; }
+  function monthOmzet() { const r = periodRange('month'); return state.sales.filter((s) => s.date >= r.from && s.date <= r.to).reduce((a, s) => a + s.subtotal - s.discount, 0); }
+  function stockValue(map) { return state.items.reduce((a, i) => a + Math.max(0, map[i.id] || 0) * (i.buyPrice || 0), 0); }
+  function lastDays(n) {
+    const out = [], base = new Date(); base.setHours(12, 0, 0, 0);
+    const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const by = {};
+    state.sales.forEach((s) => { by[s.date] = (by[s.date] || 0) + s.subtotal - s.discount; });
+    for (let i = n - 1; i >= 0; i--) { const d = new Date(base); d.setDate(d.getDate() - i); out.push({ d, v: by[iso(d)] || 0 }); }
+    return out;
+  }
+  function customers() {
+    const m = {};
+    state.sales.forEach((s) => {
+      const name = (s.customer || '').trim(); if (!name) return;
+      const o = m[name.toLowerCase()] || (m[name.toLowerCase()] = { name, n: 0, total: 0, debt: 0, last: '' });
+      o.n++; o.total += s.total; o.debt += Math.max(0, s.total - s.paid); if (s.date > o.last) o.last = s.date;
+    });
+    return Object.values(m).sort((a, b) => b.debt - a.debt || b.total - a.total);
+  }
+  function reportText(p) {
+    const r = report(p), map = stockMap();
+    const L = [`📊 Laporan Usaha · ${r.range.label}`, `Omzet: ${rp(r.omzet)}`, `Modal barang (HPP): ${rp(r.hpp)}`, `Laba kotor: ${rp(r.gross)}`, `Biaya operasional: ${rp(r.opex)}`, `Laba bersih: ${rp(r.net)}`, `Jumlah penjualan: ${r.count}`];
+    if (r.top.length) L.push('', 'Produk terlaris:', ...r.top.map((t, i) => `${i + 1}. ${t.name} · ${fmtQty(t.qty)} · ${rp(t.rev)}`));
+    if (r.receivable) L.push('', `Piutang pelanggan: ${rp(r.receivable)}`);
+    if (r.payable) L.push(`Utang pemasok: ${rp(r.payable)}`);
+    L.push(`Nilai stok: ${rp(stockValue(map))}`, '', 'Dibuat dengan Buku Kas');
+    return L.join('\n');
+  }
+  BK.shareText = async function (title, text) {
+    try {
+      if (BK.NATIVE) { await window.BKNative.plugin('Share').share({ title, text, dialogTitle: title }); return true; }
+      if (navigator.share) { await navigator.share({ title, text }); return true; }
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); showToast('Teks disalin. Tempel di WhatsApp / catatan.'); return true; }
+    } catch (e) { if (e && /abort|cancel/i.test(String(e.name || e.message))) return false; }
+    showToast('Tidak bisa membagikan di perangkat ini.'); return false;
+  };
+
+  function stokListHTML(map) {
+    const q = stokQ.trim().toLowerCase();
+    const list = state.items.slice().sort((a, b) => a.name.localeCompare(b.name)).filter((i) => {
+      if (q && !(i.name.toLowerCase().includes(q) || (i.sku || '').toLowerCase().includes(q))) return false;
+      if (stokLow && !(map[i.id] <= i.minStock && (i.minStock > 0 || map[i.id] <= 0))) return false;
+      return true;
+    });
+    if (!state.items.length) return '<div class="bz-empty"><span>' + svg(ICO.box, 30) + '</span><b>Belum ada barang</b><small>Tambahkan barang dagangan pertamamu, lalu catat stok masuk dan penjualan.</small></div>';
+    if (!list.length) return '<div class="bz-empty"><span>' + svg(ICO.search, 30) + '</span><b>Tidak ditemukan</b><small>Coba kata kunci lain atau matikan filter menipis.</small></div>';
+    return `<div class="bz-list">${list.map((i, n) => {
+      const st = map[i.id], low = st <= i.minStock && (i.minStock > 0 || st <= 0);
+      const ref = Math.max(i.minStock * 3, st, 1), pct = Math.max(4, Math.min(100, Math.round((Math.max(0, st) / ref) * 100)));
+      const margin = i.sellPrice > 0 ? Math.round(((i.sellPrice - i.buyPrice) / i.sellPrice) * 100) : 0;
+      return `<div class="bz-item${low ? ' low' : ''}" data-item="${i.id}" style="--i:${n}">${BK.iconHTML(i.name, 44, 'bag')}
+        <span class="bz-item-main"><b>${escapeHtml(i.name)}</b><small>Beli ${formatRupiah(i.buyPrice)} · Jual ${formatRupiah(i.sellPrice)}${margin ? ` · untung ${margin}%` : ''}</small>
+          <i class="bz-meter"><u style="width:${pct}%"></u></i></span>
+        <span class="bz-item-side"><b>${fmtQty(st)}</b><small>${escapeHtml(i.unit)}</small>${low ? '<em class="badge-low">menipis</em>' : ''}</span></div>`;
+    }).join('')}</div>`;
+  }
 
   function renderBiz() {
+    renderBizBase();
+    try { if (BK._bizExt) BK._bizExt(tab, $('biz-root'), stockMap()); } catch (e) { console.warn('biz ext', e); }
+  }
+  function renderBizBase() {
     document.querySelectorAll('#biz-tabs .chip').forEach((c) => c.classList.toggle('active', c.dataset.bizTab === tab));
     const root = $('biz-root');
     const map = stockMap();
     if (tab === 'ringkasan') {
       const r = report(period);
       const low = state.items.filter((i) => map[i.id] <= i.minStock && (i.minStock > 0 || map[i.id] <= 0));
+      const margin = r.omzet > 0 ? Math.round((r.net / r.omzet) * 100) : 0;
+      const days = lastDays(7), mx = Math.max.apply(null, days.map((d) => d.v).concat([1]));
+      const tgt = bizTarget(), mo = monthOmzet(), tp = tgt ? Math.min(100, Math.round((mo / tgt) * 100)) : 0;
+      const circ = 2 * Math.PI * 28;
+      const avg = r.count ? Math.round(r.omzet / r.count) : 0;
+      const topMax = r.top.length ? Math.max.apply(null, r.top.map((p) => p.rev).concat([1])) : 1;
       root.innerHTML = `
-        <label class="field"><span class="field-label">Periode</span><select id="biz-period"><option value="today">Hari ini</option><option value="month">Bulan ini</option><option value="last">Bulan lalu</option><option value="all">Semua</option></select></label>
-        <div class="biz-grid">${stat('Omzet', r.omzet)}${stat('Modal barang (HPP)', r.hpp)}${stat('Laba kotor', r.gross, r.gross < 0 ? 'neg' : '')}${stat('Biaya operasional', r.opex)}</div>
-        <div class="card"><span class="bk-stat-label">Estimasi laba bersih · ${r.count} penjualan</span><div class="bk-big ${r.net < 0 ? 'neg' : ''}">${r.net < 0 ? '−' : ''}${formatRupiah(Math.abs(r.net))}</div>
-          <div class="bk-line"><span>Piutang pelanggan</span><b>${formatRupiah(r.receivable)}</b></div><div class="bk-line"><span>Utang pemasok</span><b class="${r.payable ? 'neg' : ''}">${formatRupiah(r.payable)}</b></div></div>
-        ${r.top.length ? `<div class="card"><div class="card-header"><span class="card-title">Produk terlaris</span></div>${r.top.map((p) => `<div class="kv"><span>${escapeHtml(p.name)} · ${fmtQty(p.qty)}</span><b>${formatRupiah(p.rev)}</b></div>`).join('')}</div>` : ''}
-        ${r.daily.length ? `<div class="card"><div class="card-header"><span class="card-title">Rekap harian</span></div>${r.daily.map(([d, o]) => `<div class="kv"><span>${formatDateShort(d)} · ${o.n} transaksi</span><b>${formatRupiah(o.omzet)}</b></div>`).join('')}</div>` : ''}
-        ${low.length ? `<div class="card"><div class="card-header"><span class="card-title">Stok menipis</span></div>${low.map((i) => `<div class="kv"><span>${escapeHtml(i.name)}</span><b class="neg">${fmtQty(map[i.id])} ${escapeHtml(i.unit)}</b></div>`).join('')}</div>` : ''}`;
-      $('biz-period').value = period;
+        <div class="bz-hero">
+          <span class="bz-glow g1"></span><span class="bz-glow g2"></span>
+          <div class="bz-hero-top"><span class="bz-tag">${svg(ICO.trend, 14)} LABA BERSIH · ${r.range.label.toUpperCase()}</span><span class="bz-margin${r.net < 0 ? ' neg' : ''}">${r.omzet ? 'Margin ' + margin + '%' : 'Belum ada omzet'}</span></div>
+          <div class="bz-hero-big${r.net < 0 ? ' neg' : ''}">${rp(r.net)}</div>
+          <div class="bz-pills" id="biz-period-pills" role="group" aria-label="Periode">${PERIODS.map(([v, l]) => `<button type="button" class="bz-pill${period === v ? ' on' : ''}" data-biz-period="${v}">${l}</button>`).join('')}</div>
+          <div class="bz-mini"><div><small>Omzet</small><b>${rp(r.omzet)}</b></div><div><small>Modal (HPP)</small><b>${rp(r.hpp)}</b></div><div><small>Biaya ops</small><b>${rp(r.opex)}</b></div></div>
+        </div>
+        <div class="bz-kpis">
+          <div class="bz-kpi k1"><span class="bz-kic">${svg(ICO.cart, 18)}</span><small>Penjualan</small><b>${r.count}</b></div>
+          <div class="bz-kpi k2"><span class="bz-kic">${svg(ICO.coin, 18)}</span><small>Rata-rata</small><b>${rp(avg)}</b></div>
+          <div class="bz-kpi k3"><span class="bz-kic">${svg(ICO.box, 18)}</span><small>Nilai stok</small><b>${rp(stockValue(map))}</b></div>
+          <div class="bz-kpi k4"><span class="bz-kic">${svg(ICO.users, 18)}</span><small>Piutang</small><b>${rp(r.receivable)}</b></div>
+        </div>
+        <div class="bz-card">
+          <div class="bz-card-h"><span class="bz-card-t">${svg(ICO.chart, 16)} Omzet 7 hari</span><small>${rp(days.reduce((a, d) => a + d.v, 0))}</small></div>
+          <div class="bz-bars" aria-hidden="true">${days.map((d, i) => `<i class="${i === 6 ? 'now' : ''}" style="--h:${Math.max(5, Math.round((d.v / mx) * 100))}%;--i:${i}"><b>${['M', 'S', 'S', 'R', 'K', 'J', 'S'][d.d.getDay()]}</b></i>`).join('')}</div>
+        </div>
+        <div class="bz-card bz-target">
+          <div class="bz-ring"><svg viewBox="0 0 64 64" width="72" height="72"><circle cx="32" cy="32" r="28" class="rb"/><circle cx="32" cy="32" r="28" class="rf" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - tp / 100)).toFixed(1)}" transform="rotate(-90 32 32)"/></svg><b>${tgt ? tp + '%' : '—'}</b></div>
+          <div class="bz-target-tx"><span class="bz-card-t">${svg(ICO.target, 16)} Target omzet bulan ini</span>
+            <b>${tgt ? rp(mo) + ' <small>dari ' + rp(tgt) + '</small>' : 'Belum diatur'}</b>
+            <small>${tgt ? (mo >= tgt ? 'Target tercapai, mantap! 🎉' : 'Kurang ' + rp(tgt - mo) + ' lagi. Semangat! 💪') : 'Pasang target supaya progres jualan kelihatan.'}</small>
+            <button type="button" class="bz-link" id="biz-target">${svg(ICO.edit, 14)} ${tgt ? 'Ubah target' : 'Atur target'}</button></div>
+        </div>
+        ${r.top.length ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">${svg(ICO.trend, 16)} Produk terlaris</span></div>${r.top.map((p, i) => `<div class="bz-top" style="--i:${i}"><span class="bz-rank r${i + 1}">${i + 1}</span><span class="bz-top-main"><b>${escapeHtml(p.name)}</b><small>${fmtQty(p.qty)} terjual</small><i class="bz-meter"><u style="width:${Math.max(6, Math.round((p.rev / topMax) * 100))}%"></u></i></span><b class="bz-top-v">${rp(p.rev)}</b></div>`).join('')}</div>` : ''}
+        ${low.length ? `<div class="bz-card bz-warn"><div class="bz-card-h"><span class="bz-card-t">${svg(ICO.warn, 16)} Stok menipis (${low.length})</span><button type="button" class="bz-link" id="biz-restock-low">Belanja stok</button></div>${low.map((i) => `<div class="kv"><span>${escapeHtml(i.name)}</span><b class="neg">${fmtQty(map[i.id])} ${escapeHtml(i.unit)}</b></div>`).join('')}</div>` : ''}
+        ${r.daily.length ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">${svg(ICO.receipt, 16)} Rekap harian</span></div>${r.daily.map(([d, o]) => `<div class="kv"><span>${formatDateShort(d)} · ${o.n} transaksi</span><b>${rp(o.omzet)}</b></div>`).join('')}</div>` : ''}
+        <button type="button" class="bz-share" id="biz-share">${svg(ICO.share, 18)} Bagikan laporan ke WhatsApp / aplikasi lain</button>`;
     } else if (tab === 'stok') {
+      const lowN = state.items.filter((i) => map[i.id] <= i.minStock && (i.minStock > 0 || map[i.id] <= 0)).length;
       const moves = state.stockmoves.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 15);
       const kindLbl = { in: 'Masuk', sale: 'Terjual', adjust: 'Koreksi', out: 'Keluar' };
-      root.innerHTML = `<div class="biz-actions"><button class="btn-outline-sm" id="biz-add-item">+ Barang</button><button class="btn-outline-sm" id="biz-restock">Barang masuk</button><button class="btn-outline-sm" id="biz-adjust">Koreksi stok</button></div>
-        <div class="bk-list">${state.items.length ? state.items.slice().sort((a, b) => a.name.localeCompare(b.name)).map((i) => {
-          const lowFlag = map[i.id] <= i.minStock && (i.minStock > 0 || map[i.id] <= 0);
-          return `<div class="bk-row" data-item="${i.id}">${BK.iconHTML(i.name, 40, 'bag')}<span class="bk-main"><b>${escapeHtml(i.name)}</b><small>Beli ${formatRupiah(i.buyPrice)} · Jual ${formatRupiah(i.sellPrice)}${i.sku ? ' · ' + escapeHtml(i.sku) : ''}</small></span>
-            <span class="bk-side"><b>${fmtQty(map[i.id])} ${escapeHtml(i.unit)}</b>${lowFlag ? '<span class="badge-low">menipis</span>' : ''}</span></div>`;
-        }).join('') : '<p class="empty-desc">Belum ada barang. Tambahkan barang dagangan pertamamu.</p>'}</div>
-        ${moves.length ? `<div class="card"><div class="card-header"><span class="card-title">Riwayat pergerakan stok</span></div>${moves.map((m) => { const it = state.items.find((i) => i.id === m.itemId); return `<div class="kv"><span>${formatDateShort(m.date)} · ${escapeHtml(it ? it.name : '?')} · ${kindLbl[m.kind] || m.kind}</span><b class="${m.qty < 0 ? 'neg' : ''}">${m.qty > 0 ? '+' : ''}${fmtQty(m.qty)}</b></div>`; }).join('')}</div>` : ''}`;
+      root.innerHTML = `
+        <div class="bz-strip"><div><small>Jenis barang</small><b>${state.items.length}</b></div><div><small>Nilai stok</small><b>${rp(stockValue(map))}</b></div><div class="${lowN ? 'warn' : ''}"><small>Menipis</small><b>${lowN}</b></div></div>
+        <div class="bz-actions"><button class="bz-act primary" id="biz-add-item">${svg(ICO.plus, 18)}<span>Barang</span></button><button class="bz-act" id="biz-restock">${svg(ICO.box, 18)}<span>Barang masuk</span></button><button class="bz-act" id="biz-adjust">${svg(ICO.edit, 18)}<span>Koreksi stok</span></button></div>
+        <div class="bz-searchrow"><label class="bz-search">${svg(ICO.search, 16)}<input id="biz-search" type="search" placeholder="Cari nama barang / SKU" value="${escapeHtml(stokQ)}" autocomplete="off" /></label><button type="button" class="bz-chipbtn${stokLow ? ' on' : ''}" id="biz-lowonly">${svg(ICO.warn, 14)} Menipis</button></div>
+        <div id="bz-stok-list">${stokListHTML(map)}</div>
+        ${moves.length ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">Riwayat pergerakan stok</span></div>${moves.map((m) => { const it = state.items.find((i) => i.id === m.itemId); return `<div class="kv"><span>${formatDateShort(m.date)} · ${escapeHtml(it ? it.name : '?')} · ${kindLbl[m.kind] || m.kind}</span><b class="${m.qty < 0 ? 'neg' : ''}">${m.qty > 0 ? '+' : ''}${fmtQty(m.qty)}</b></div>`; }).join('')}</div>` : ''}`;
     } else if (tab === 'jual') {
-      const list = state.sales.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 50);
-      root.innerHTML = `<div class="biz-actions"><button class="btn-primary" id="biz-sell">+ Catat penjualan</button></div>
-        <div class="bk-list">${list.length ? list.map((s) => `<div class="bk-row ${s.paid < s.total ? 'soon' : ''}" data-sale="${s.id}">${BK.iconHTML('Penjualan', 40)}<span class="bk-main"><b>${escapeHtml(s.customer || 'Penjualan')}</b><small>${formatDateShort(s.date)} · ${s.lines.length} barang${s.paid < s.total ? ' · belum lunas' : ''}</small></span><span class="bk-side"><b>${formatRupiah(s.total)}</b></span></div>`).join('') : '<p class="empty-desc">Belum ada penjualan.</p>'}</div>`;
+      let list = state.sales.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+      if (custFilter) list = list.filter((s) => (s.customer || '').trim().toLowerCase() === custFilter.toLowerCase());
+      list = list.slice(0, 80);
+      const groups = [];
+      list.forEach((s) => { let g = groups[groups.length - 1]; if (!g || g.d !== s.date) { g = { d: s.date, rows: [], sum: 0 }; groups.push(g); } g.rows.push(s); g.sum += s.total; });
+      root.innerHTML = `<button class="bz-cta" id="biz-sell">${svg(ICO.plus, 20)}<span>Catat penjualan</span></button>
+        ${custFilter ? `<div class="bz-filter">Pelanggan: <b>${escapeHtml(custFilter)}</b><button type="button" id="biz-clearcust" aria-label="Hapus filter">&times;</button></div>` : ''}
+        ${groups.length ? groups.map((g) => `<div class="bz-day"><span>${formatDateShort(g.d)}</span><b>${rp(g.sum)}</b></div><div class="bz-list">${g.rows.map((s, n) => {
+          const unpaid = s.paid < s.total;
+          return `<div class="bz-sale${unpaid ? ' unpaid' : ''}" data-sale="${s.id}" style="--i:${n}">${BK.iconHTML('Penjualan', 42)}<span class="bz-item-main"><b>${escapeHtml(s.customer || 'Penjualan')}</b><small>${s.lines.length} barang${unpaid ? ' · sisa ' + formatRupiah(s.total - s.paid) : ''}</small></span><span class="bz-item-side"><b>${rp(s.total)}</b><em class="bz-st ${unpaid ? 'warn' : 'ok'}">${unpaid ? 'Belum lunas' : 'Lunas'}</em></span></div>`;
+        }).join('')}</div>`).join('') : `<div class="bz-empty"><span>${svg(ICO.cart, 30)}</span><b>Belum ada penjualan</b><small>${custFilter ? 'Pelanggan ini belum punya penjualan.' : 'Ketuk "Catat penjualan" untuk mulai. Stok berkurang otomatis.'}</small></div>`}`;
+    } else if (tab === 'pelanggan') {
+      const cs = customers(), totalDebt = cs.reduce((a, c) => a + c.debt, 0);
+      root.innerHTML = `<div class="bz-strip"><div><small>Pelanggan</small><b>${cs.length}</b></div><div class="${totalDebt ? 'warn' : ''}"><small>Total piutang</small><b>${rp(totalDebt)}</b></div><div><small>Pelanggan setia</small><b>${cs.filter((c) => c.n >= 3).length}</b></div></div>
+        ${cs.length ? `<div class="bz-list">${cs.map((c, n) => `<div class="bz-cust" data-cust="${escapeHtml(c.name)}" style="--i:${n}"><span class="bz-av" style="background:${avColor(c.name)}">${escapeHtml(initials(c.name))}</span><span class="bz-item-main"><b>${escapeHtml(c.name)}</b><small>${c.n}x belanja · terakhir ${formatDateShort(c.last)}</small></span><span class="bz-item-side"><b>${rp(c.total)}</b>${c.debt ? `<em class="bz-st warn">Piutang ${formatRupiah(c.debt)}</em>` : '<em class="bz-st ok">Lunas</em>'}</span></div>`).join('')}</div><p class="field-hint">Ketuk pelanggan untuk melihat semua penjualannya. Isi nama pelanggan saat mencatat penjualan agar muncul di sini.</p>`
+        : `<div class="bz-empty"><span>${svg(ICO.users, 30)}</span><b>Belum ada pelanggan</b><small>Isi kolom "Pelanggan" saat mencatat penjualan, lalu daftar dan piutangnya muncul otomatis.</small></div>`}`;
     } else {
       const list = state.transactions.filter((t) => t.biz === 'opex' || t.biz === 'capital').sort((a, b) => b.date.localeCompare(a.date));
-      root.innerHTML = `<div class="biz-actions"><button class="btn-primary" id="biz-cost">+ Biaya / modal</button></div>
-        <div class="bk-list">${list.length ? list.map((t) => `<div class="bk-row" data-cost="${t.id}">${BK.iconHTML(t.note, 40, t.biz === 'opex' ? 'receipt' : 'coins')}<span class="bk-main"><b>${escapeHtml(t.note)}</b><small>${formatDateShort(t.date)} · ${t.biz === 'opex' ? 'Biaya operasional' : 'Modal masuk'}</small></span><span class="bk-side"><b class="${t.biz === 'opex' ? 'neg' : ''}">${formatRupiah(t.amount)}</b></span></div>`).join('') : '<p class="empty-desc">Belum ada biaya atau modal usaha.</p>'}</div>
+      const r = periodRange('month');
+      const opex = list.filter((t) => t.biz === 'opex' && t.date >= r.from && t.date <= r.to).reduce((a, t) => a + t.amount, 0);
+      const cap = list.filter((t) => t.biz === 'capital' && t.date >= r.from && t.date <= r.to).reduce((a, t) => a + t.amount, 0);
+      root.innerHTML = `<div class="bz-strip two"><div class="warn"><small>Biaya ops bulan ini</small><b>${rp(opex)}</b></div><div><small>Modal masuk bulan ini</small><b>${rp(cap)}</b></div></div>
+        <button class="bz-cta" id="biz-cost">${svg(ICO.plus, 20)}<span>Biaya / modal</span></button>
+        ${list.length ? `<div class="bz-list">${list.map((t, n) => `<div class="bz-sale" data-cost="${t.id}" style="--i:${n}">${BK.iconHTML(t.note, 42, t.biz === 'opex' ? 'receipt' : 'coins')}<span class="bz-item-main"><b>${escapeHtml(t.note)}</b><small>${formatDateShort(t.date)} · ${t.biz === 'opex' ? 'Biaya operasional' : 'Modal masuk'}</small></span><span class="bz-item-side"><b class="${t.biz === 'opex' ? 'neg' : 'pos'}">${t.biz === 'opex' ? '−' : '+'}${formatRupiah(t.amount)}</b></span></div>`).join('')}</div>`
+        : `<div class="bz-empty"><span>${svg(ICO.receipt, 30)}</span><b>Belum ada biaya atau modal</b><small>Catat sewa, listrik, gaji, atau modal usaha di sini.</small></div>`}
         <p class="field-hint">Pembelian stok dicatat lewat tab Stok → Barang masuk, dan tidak dihitung dua kali sebagai biaya.</p>`;
     }
   }
@@ -443,8 +566,22 @@
     $('dyn-danger').addEventListener('click', () => { if (dynState && dynState.danger && dynState.danger.onClick) dynState.danger.onClick(); });
     $('biz-tabs').addEventListener('click', (e) => { const c = e.target.closest('[data-biz-tab]'); if (!c) return; tab = c.dataset.bizTab; renderBiz(); });
     $('biz-root').addEventListener('change', (e) => { if (e.target.id === 'biz-period') { period = e.target.value; renderBiz(); } });
+    $('biz-root').addEventListener('input', (e) => {
+      if (e.target.id === 'biz-search') { stokQ = e.target.value; const l = $('bz-stok-list'); if (l) l.innerHTML = stokListHTML(stockMap()); }
+    });
     $('biz-root').addEventListener('click', (e) => {
       const t = e.target;
+      let x;
+      if ((x = t.closest('[data-biz-period]'))) { period = x.dataset.bizPeriod; return renderBiz(); }
+      if (t.closest('#biz-share')) return BK.shareText('Laporan Usaha', reportText(period));
+      if (t.closest('#biz-restock-low')) return restockForm();
+      if (t.closest('#biz-lowonly')) { stokLow = !stokLow; const b = $('biz-lowonly'); if (b) b.classList.toggle('on', stokLow); const l = $('bz-stok-list'); if (l) l.innerHTML = stokListHTML(stockMap()); return; }
+      if (t.closest('#biz-clearcust')) { custFilter = ''; return renderBiz(); }
+      if ((x = t.closest('[data-cust]'))) { custFilter = x.dataset.cust; tab = 'jual'; return renderBiz(); }
+      if (t.closest('#biz-target')) {
+        return dynForm({ title: 'Target Omzet Bulanan', fields: [{ key: 'target', label: 'Target omzet bulan ini', type: 'money', value: bizTarget() || undefined, hint: 'Kosongkan / isi 0 untuk menghapus target.' }],
+          onSubmit: async (v) => { const st = BK.loadSettings(); if (v.target > 0) st.bizTarget = v.target; else delete st.bizTarget; BK.saveSettings(st); renderBiz(); showToast(v.target > 0 ? 'Target disimpan.' : 'Target dihapus.'); } });
+      }
       if (t.closest('#biz-add-item')) return itemForm(null);
       if (t.closest('#biz-restock')) return restockForm();
       if (t.closest('#biz-adjust')) return adjustForm();
@@ -481,7 +618,7 @@
   }
 
   BK.views.usaha = renderBiz;
-  BK._biz = { stockOf, stockMap, report, saleCalc: () => saleCalc(), setTab: (t) => { tab = t; } };
+  BK._biz = { stockOf, stockMap, report, saleCalc: () => saleCalc(), setTab: (t) => { tab = t; }, ensureCategory, refresh, dynForm, periodRange, customers, getTab: () => tab, rerender: () => renderBiz() };
   bind();
   loadBiz().catch(() => {});
 })();

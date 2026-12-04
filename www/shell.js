@@ -147,14 +147,37 @@
   let nFilter = 'all';
   function renderNotifications() {
     const list = buildNotifications(), read = readSet();
-    $('notif-filter').innerHTML = [['all', 'Semua']].concat(Object.entries(NCATS)).map(([k, l]) => `<button class="chip${nFilter === k ? ' active' : ''}" data-nf="${k}" type="button">${l}</button>`).join('');
+    $('notif-filter').innerHTML = [['all', 'Semua']].concat(Object.entries(NCATS)).concat(window.BKNK ? [['katalog', 'Jenis notif HP']] : []).map(([k, l]) => `<button class="chip${nFilter === k ? ' active' : ''}" data-nf="${k}" type="button">${l}</button>`).join('');
     const shown = list.filter((n) => nFilter === 'all' || n.cat === nFilter);
-    $('notif-root').innerHTML = shown.length
+    const NI = { tagihan: ['<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>', '#0EA5A4'], utang: ['<path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20"/><circle cx="9.5" cy="8" r="3.5"/><path d="M19 8v6M16 11h6"/>', '#8B5CF6'], anggaran: ['<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', '#F59E0B'], bisnis: ['<path d="M21 8l-9-5-9 5v8l9 5 9-5V8Z"/><path d="M3 8l9 5 9-5M12 13v8"/>', '#3B82F6'] };
+    const nat = !!BK.NATIVE, on = BK.notif && BK.notif.isOn && BK.notif.isOn();
+    const testCard = `<div class="nt-test"><span class="nt-test-ic">${svg(I.bell, 22)}</span><span class="nt-test-tx"><b>Cek notifikasi HP</b><small>${nat ? (on ? 'Izin aktif. Kirim tes, lalu lihat di bilah notifikasi (boleh tutup aplikasi).' : 'Izin notifikasi belum aktif. Ketuk tombol untuk mengaktifkan lalu mengetes.') : 'Di browser: tes memakai notifikasi browser. Notifikasi bilah HP aktif di APK.'}</small></span><button type="button" class="nt-test-btn" id="notif-test-btn">Kirim tes</button></div>`;
+    if (nFilter === 'katalog' && window.BKNK) { $('notif-root').innerHTML = testCard + nkGallery(); return; }
+    $('notif-root').innerHTML = testCard + (shown.length
       ? `<div class="bk-list">${shown.map((n) => `<button type="button" class="bk-row notif ${n.level}${read.has(n.id) ? ' is-read' : ''}" data-n="${escapeHtml(n.id)}" data-go="${n.go}">
-          <span class="notif-dot" aria-hidden="true"></span>
+          <span class="nt-ic" style="--c:${(NI[n.cat] || NI.tagihan)[1]}">${svg((NI[n.cat] || NI.tagihan)[0], 20)}${n.level === 'late' ? '<i class="nt-alert"></i>' : ''}</span>
           <span class="bk-main"><b>${escapeHtml(n.title)}</b><small>${escapeHtml(n.text)}</small></span>
           <span class="bk-side"><small>${NCATS[n.cat]}</small>${read.has(n.id) ? '' : '<span class="badge-new">baru</span>'}</span></button>`).join('')}</div>`
-      : `<div class="empty-state" style="display:block"><div class="empty-icon">${svg(I.bell, 26)}</div><p class="empty-title">Tidak ada notifikasi</p><p class="empty-desc">Tagihan, utang jatuh tempo, anggaran yang hampir habis, dan stok menipis akan muncul di sini.</p></div>`;
+      : `<div class="empty-state" style="display:block"><div class="empty-icon">${svg(I.bell, 26)}</div><p class="empty-title">Tidak ada notifikasi</p><p class="empty-desc">Tagihan, utang jatuh tempo, anggaran yang hampir habis, dan stok menipis akan muncul di sini.</p></div>`);
+  }
+  /** katalog semua jenis notifikasi HP: pratinjau beranimasi, tombol tes, dan saklar per jenis */
+  function nkGallery() {
+    const NK = window.BKNK;
+    const intro = `<div class="nk-intro"><b>${NK.KINDS.length} jenis notifikasi</b><small>Tiap jenis punya ikon, warna, dan gaya sendiri. Di bilah notifikasi HP, Android tidak mengizinkan animasi, jadi gerakan hanya tampil di sini. Matikan jenis yang nggak kamu mau, atau ketuk "Tes" buat melihat hasilnya di HP.</small></div>`;
+    const groups = NK.CHANNELS.map((ch) => {
+      const ks = NK.KINDS.filter((k) => k.ch === ch.id);
+      if (!ks.length) return '';
+      return `<div class="nk-group"><h4><i style="background:${ch.color}"></i>${escapeHtml(ch.name)}</h4>${ks.map((k) => {
+        let smp; try { smp = NK.sample(k.id); } catch (e) { smp = { title: k.label, body: k.desc }; }
+        const on = NK.isOn(k.id);
+        return `<div class="nk-card${on ? '' : ' is-off'}" style="--c:${k.color};--c2:${k.color2}" data-nk="${k.id}">
+          <span class="nk-ic" data-a="${k.anim}"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${k.glyph}"/></svg></span>
+          <span class="nk-tx"><small class="nk-lbl" title="${escapeHtml(k.desc)}">${escapeHtml(k.label)}</small><b>${escapeHtml(smp.title)}</b><span class="nk-body">${escapeHtml(smp.body)}</span><small class="nk-when">${escapeHtml(k.desc)}</small></span>
+          <span class="nk-act"><button type="button" class="nk-send" data-nk-send="${k.id}">Tes</button><button type="button" class="nk-sw" role="switch" aria-checked="${on}" aria-label="Aktifkan ${escapeHtml(k.label)}" data-nk-tog="${k.id}"><i></i></button></span>
+        </div>`;
+      }).join('')}</div>`;
+    }).join('');
+    return intro + groups;
   }
   function updateBell() {
     updateWorkspaceChip();
@@ -361,7 +384,27 @@
     $('tx-search').addEventListener('input', (e) => { tf.q = e.target.value.trim(); BK.renderAll(); });
     $('btn-tx-filter').addEventListener('click', openTxFilter);
     $('notif-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-nf]'); if (!b) return; nFilter = b.dataset.nf; renderNotifications(); });
-    $('notif-root').addEventListener('click', (e) => {
+    $('notif-root').addEventListener('click', async (e) => {
+      const tg = e.target.closest('[data-nk-tog]');
+      if (tg && window.BKNK) {
+        const id = tg.dataset.nkTog, now = !window.BKNK.isOn(id);
+        window.BKNK.setOn(id, now);
+        tg.setAttribute('aria-checked', now ? 'true' : 'false');
+        const card = tg.closest('.nk-card'); if (card) card.classList.toggle('is-off', !now);
+        if (BK.notif && BK.notif.reschedule) BK.notif.reschedule(true);
+        return;
+      }
+      const sd = e.target.closest('[data-nk-send]');
+      if (sd && BK.notif && BK.notif.sendKind) {
+        sd.disabled = true; const old = sd.textContent; sd.textContent = '…';
+        try { await BK.notif.sendKind(sd.dataset.nkSend); } finally { sd.disabled = false; sd.textContent = old; }
+        return;
+      }
+      if (e.target.closest('#notif-test-btn')) {
+        const btn = $('notif-test-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Mengirim…'; }
+        try { if (BK.notif && BK.notif.test) await BK.notif.test(); } finally { renderNotifications(); }
+        return;
+      }
       const b = e.target.closest('[data-n]'); if (!b) return;
       const r = readSet(); r.add(b.dataset.n); saveRead(r); updateBell();
       BK.switchView(b.dataset.go);

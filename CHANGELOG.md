@@ -62,3 +62,24 @@ Fitur baru: widget Beranda (8 jenis, bergilir/tetap, interval diatur), streak me
 - Peta "Online & offline" di Pengaturan. Banner offline.
 - Backend: functions/, firestore.rules, workflow Deploy Backend, PETUNJUK-BACKEND.md.
 - Belum teruji di perangkat nyata: biometrik, notifikasi, kamera, build APK, rules/fungsi di server asli.
+
+## Putaran APK #4 (27 Nov 2026)
+- Perbaikan build: plugin biometrik diturunkan ke 8.0.2 (versi 9 butuh Capacitor 7/Java 21 sehingga Gradle gagal).
+- Startup: tema Android kini berlatar sama dengan splash (hilang layar putih), Firestore (344KB) dimuat malas, format Rupiah di-cache, penjadwalan notifikasi ditunda.
+- Widget: pemilih baru (kartu berikon, mode Bergilir/Satu tetap yang sebelumnya tak terlihat), pratinjau animasi ±1,8 dtk saat dipilih, animasi ganti widget + progres pergantian.
+- Usaha & Stok dirombak: hero laba, grafik 7 hari, target omzet, KPI, produk terlaris, tab Pelanggan (piutang), cari stok, bagikan laporan.
+- Kas Kelompok dirombak: kartu berwarna per jenis, progres kelunasan & target dana, undian arisan, tagih anggota, bagikan rekap, ubah/hapus anggota.
+- Notifikasi: tombol "Kirim tes" di halaman Notifikasi, ikon kecil logo dompet, ikon besar logo aplikasi, ikon per kategori di daftar dalam app.
+- Login Google: pesan error jelas untuk kode 10, tombol memberi umpan balik langsung, plugin dipanaskan, login tidak menunggu Firestore; build mencetak SHA-1 untuk diagnosa.
+
+# Putaran APK #5
+## Streak & widget
+- Api streak di kanan atas widget: menyala saat streak aktif, animasi menyala saat pertama muncul, padam saat streak berhenti.
+- Mekanisme jam: sejak 00:00 api menyusut bertahap tiap jam selama hari itu belum ada setoran; saat hari berganti tanpa setoran api padam; begitu menabung api mengembang lagi ke ukuran normal. Hari non-komitmen: api tetap penuh.
+- 15 widget dashboard baru (total 23) dengan animasi & kalimat gaul berbeda-beda (hitung naik, mesin ketik, podium, mood dompet, lampu kas, dll).
+- **Widget layar utama HP (Android App Widget)**: Streak 2×2 (api mengecil tiap jam, padam saat ganti hari), Saldo & Jatah 2×2 (mood hijau/kuning/merah), Ringkasan 4×2 (bar rasio keluar/masuk + chip streak). Tombol "Pasang" di Atur widget memakai requestPinAppWidget; bisa juga dipasang manual lewat menu Widget HP. Data disinkronkan saat keluar aplikasi & tiap 45 dtk saat aplikasi terbuka; widget memperbarui diri tiap jam lewat AlarmManager + tiap 30 menit lewat sistem. Kode native dibuat oleh `scripts/homewidget-native.mjs` saat CI.
+## Notifikasi
+- 30 jenis notifikasi HP (8 channel) dengan ikon kecil, ikon besar berwarna, kalimat dan gaya berbeda; katalog + sakelar per jenis + tombol uji di tab Notifikasi. Ikon dibuat otomatis oleh `patch-android.mjs`.
+## Kelompok & Usaha
+- 9 jenis kelompok (Kas, Arisan, Iuran, Patungan, Kelas, RT, Tabungan, Acara, Organisasi), tiap jenis punya sistem sendiri (iuran berkala & tunggakan, undian arisan, patungan per kepala, piket, kategori kas, LPJ, ketua/bendahara, tempel anggota massal).
+- Usaha: profil usaha, kasir (POS), titik impas, hari tersibuk, prediksi stok, daftar belanja, kartu tagih piutang.

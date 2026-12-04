@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover" />
 <title>Buku Kas — Manajemen Keuangan Pribadi</title>
 <meta name="theme-color" content="#46C39A" />
+<style>html,body{background:#EAF9F2}@media (prefers-color-scheme:dark){html:not([data-theme-mode="light"]),html:not([data-theme-mode="light"]) body{background:#0D1110}}</style>
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
 <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png" />
@@ -803,11 +804,12 @@
         <button class="back-btn" data-nav="lainnya" aria-label="Kembali"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg></button>
         <h2 class="view-title">Usaha &amp; Stok</h2>
       </div>
-      <div class="filter-chips" id="biz-tabs">
-        <button class="chip active" data-biz-tab="ringkasan">Ringkasan</button>
-        <button class="chip" data-biz-tab="stok">Stok</button>
-        <button class="chip" data-biz-tab="jual">Penjualan</button>
-        <button class="chip" data-biz-tab="biaya">Biaya</button>
+      <div class="bz-tabs" id="biz-tabs" role="tablist">
+        <button class="chip bz-tab active" data-biz-tab="ringkasan"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Ringkasan</span></button>
+        <button class="chip bz-tab" data-biz-tab="stok"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8Z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg><span>Stok</span></button>
+        <button class="chip bz-tab" data-biz-tab="jual"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 7H6"/></svg><span>Penjualan</span></button>
+        <button class="chip bz-tab" data-biz-tab="pelanggan"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20"/><circle cx="9.5" cy="8" r="3.5"/><path d="M21 20v-1.5a4 4 0 0 0-3-3.9M15.5 4.2a3.5 3.5 0 0 1 0 7.6"/></svg><span>Pelanggan</span></button>
+        <button class="chip bz-tab" data-biz-tab="biaya"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/></svg><span>Biaya</span></button>
       </div>
       <div id="biz-root"></div>
     </section>
@@ -1754,7 +1756,6 @@
 <!-- Firebase (opsional — untuk fitur Akun & Sinkronisasi Cloud). Lihat README-FIREBASE.md -->
 <script defer src="vendor/firebase/firebase-app-compat.js"></script>
 <script defer src="vendor/firebase/firebase-auth-compat.js"></script>
-<script defer src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script defer src="firebase-config.js"></script>
 
 <script defer src="database.js"></script>
@@ -1764,9 +1765,13 @@
 <script defer src="features.js"></script>
 <script defer src="smart.js"></script>
 <script defer src="biz.js"></script>
+  <script defer src="biz2.js"></script>
 <script defer src="group.js"></script>
 <script defer src="shell.js"></script>
 <script defer src="engage.js"></script>
+  <script defer src="widgets2.js"></script>
+  <script defer src="notifkit.js"></script>
+  <script defer src="homewidget.js"></script>
 <script defer src="assistant.js"></script>
 <script defer src="keluarga.js"></script>
 </body>

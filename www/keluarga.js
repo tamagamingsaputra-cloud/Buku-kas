@@ -22,6 +22,7 @@
   let lastError = '';
 
   const fs = () => firebase.firestore();
+  const needFs = () => (window.CloudSync && CloudSync.loadFirestore ? CloudSync.loadFirestore() : Promise.resolve());
   const user = () => (window.CloudSync && CloudSync.isReady() ? CloudSync.currentUser() : null);
   const online = () => navigator.onLine !== false;
   const rp = (n) => formatRupiah(Math.round(n));
@@ -45,23 +46,29 @@
     if (unsubEntries) { unsubEntries(); unsubEntries = null; }
     fams = []; entries = []; openId = null;
   }
+  let famLoading = false;
   function watchFamilies() {
     const u = user();
     if (!u) { stopAll(); return; }
-    if (unsubFams) return;
-    try {
-      unsubFams = fs().collection('families').where('memberUids', 'array-contains', u.uid).onSnapshot({ includeMetadataChanges: true }, (snap) => {
-        fams = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
-        pending = snap.metadata.hasPendingWrites;
-        fromCache = snap.metadata.fromCache;
-        lastError = '';
-        if (BK.state.currentView === 'keluarga') render();
-      }, (err) => {
-        unsubFams = null;
-        lastError = err && err.code === 'permission-denied' ? 'Aturan Firestore untuk Keluarga belum dipasang. Ikuti PETUNJUK-BACKEND.md.' : (err && err.message) || 'Gagal memuat.';
-        if (BK.state.currentView === 'keluarga') render();
-      });
-    } catch (e) { lastError = e.message; }
+    if (unsubFams || famLoading) return;
+    famLoading = true;
+    needFs().then(() => {
+      famLoading = false;
+      if (unsubFams || !user()) return;
+      try {
+        unsubFams = fs().collection('families').where('memberUids', 'array-contains', u.uid).onSnapshot({ includeMetadataChanges: true }, (snap) => {
+          fams = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+          pending = snap.metadata.hasPendingWrites;
+          fromCache = snap.metadata.fromCache;
+          lastError = '';
+          if (BK.state.currentView === 'keluarga') render();
+        }, (err) => {
+          unsubFams = null;
+          lastError = err && err.code === 'permission-denied' ? 'Aturan Firestore untuk Keluarga belum dipasang. Ikuti PETUNJUK-BACKEND.md.' : (err && err.message) || 'Gagal memuat.';
+          if (BK.state.currentView === 'keluarga') render();
+        });
+      } catch (e) { lastError = e.message; }
+    }).catch((e) => { famLoading = false; lastError = e.message; if (BK.state.currentView === 'keluarga') render(); });
   }
   function watchEntries(id) {
     if (unsubEntries) { unsubEntries(); unsubEntries = null; }
