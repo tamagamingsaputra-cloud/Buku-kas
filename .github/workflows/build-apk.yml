@@ -65,7 +65,13 @@ jobs:
       - name: Tampilkan SHA-1 tanda tangan APK (diagnosa)
         run: |
           APKSHA=$(keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA1:' | head -1 | sed 's/.*SHA1: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          KSSHA=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA1:' | head -1 | sed 's/.*SHA1: *//' | tr -d ':' | tr 'A-F' 'a-f')
           echo "SHA-1 APK jadi: $APKSHA"
+          echo "SHA-1 debug.keystore: $KSSHA"
+          if [ "$APKSHA" != "$KSSHA" ]; then
+            echo "::error title=APK memakai kunci yang salah::APK ditandatangani $APKSHA, bukan debug.keystore repo ($KSSHA). Login Google pasti gagal (kode 10). Kirim log langkah Build APK ke developer."
+            exit 1
+          fi
           node scripts/check-google-services.mjs google-services.json "$APKSHA" com.bukukass.app
 
       - name: Upload APK

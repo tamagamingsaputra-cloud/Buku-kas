@@ -21,6 +21,7 @@
 - Splash tidak lagi menunggu Firebase untuk pengguna tamu / pemasangan baru (penyebab layar kosong lama saat pertama masuk). Animasi splash mulai begitu frame pertama tergambar.
 
 ## Build / Login Google
+- **Perbaikan penyebab kode 10:** APK sebelumnya ditandatangani kunci debug acak mesin build (SHA-1 9084cb93…), bukan debug.keystore repo (62:D9:FB…). Kini Gradle dipaksa memakai debug.keystore dan build gagal dengan pesan jelas bila kuncinya tidak cocok.
 - Build memeriksa google-services.json (SHA-1, package, Web client) dan menulis penyebab kode 10 sebagai anotasi merah di Actions.
 
 # Perubahan (Fase 1 + 2 PRD)

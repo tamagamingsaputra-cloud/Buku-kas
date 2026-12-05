@@ -111,4 +111,29 @@ for (const p of perms) {
 }
 if (!man.includes('android.hardware.camera')) man = man.replace('</manifest>', '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>');
 fs.writeFileSync(manP, man);
+/* 4) Tanda tangan APK: WAJIB memakai debug.keystore di repo (SHA-1 62:D9:FB:...).
+   Tanpa ini Gradle memakai kunci debug acak milik mesin build, SHA-1-nya tidak terdaftar
+   di Firebase dan login Google gagal dengan kode 10. */
+const ksSrc = path.resolve(root, '../debug.keystore');
+must(ksSrc);
+fs.copyFileSync(ksSrc, path.join(root, 'app/debug.keystore'));
+const gP = path.join(root, 'app/build.gradle');
+let g = fs.readFileSync(gP, 'utf8');
+if (!g.includes('bk-signing')) {
+  const block = `
+    // bk-signing: pakai debug.keystore tetap dari repo (bukan kunci acak mesin build)
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+`;
+  const m = g.match(/^android\s*\{[^\n]*\n/m);
+  if (!m) { console.error('patch-android: blok android { } tidak ditemukan di app/build.gradle'); process.exit(1); }
+  g = g.replace(m[0], m[0] + block);
+  fs.writeFileSync(gP, g);
+}
 console.log('patch-android: selesai');
