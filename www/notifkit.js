@@ -315,7 +315,7 @@
     try {
       const map = BK._biz && BK._biz.stockMap ? BK._biz.stockMap() : null;
       if (map) {
-        const low = (BK.state.items || []).filter((i) => (i.minStock > 0 && (map[i.id] || 0) <= i.minStock) || (map[i.id] || 0) <= 0).map((i) => ({ name: i.name, qty: Math.round((map[i.id] || 0) * 100) / 100 }));
+        const low = (BK.state.items || []).filter((i) => BK._biz.tracks(i)).filter((i) => (i.minStock > 0 && (map[i.id] || 0) <= i.minStock) || (map[i.id] || 0) <= 0).map((i) => ({ name: i.name, qty: Math.round((map[i.id] || 0) * 100) / 100 }));
         if (low.length) { push(c.at(c.day(1), 8, 30), 'stock_low', V.stock_low(c, c.day(1), low), 'usaha'); push(c.at(c.day(4), 8, 30), 'stock_low', V.stock_low(c, c.day(4), low), 'usaha'); }
       }
     } catch (e) { /* abaikan */ }
@@ -349,7 +349,7 @@
       else if (id === 'idle') r = V.idle(c, d, 3);
       else if (id === 'streak_mile') r = V.streak_mile(Object.assign({}, c, { streak: Object.assign({}, c.streak, { streak: Math.max(7, c.streak.streak) }) }), d);
       else if (id === 'budget80' || id === 'budget_over') r = V[id](Object.assign({}, c, { allow: c.allow.kind === 'budget' ? c.allow : { total: 1000000, remain: id === 'budget80' ? 150000 : -20000, kind: 'budget' } }), d);
-      else if (id === 'stock_low') { const map = BK._biz && BK._biz.stockMap ? BK._biz.stockMap() : {}; const low = (BK.state.items || []).filter((i) => (map[i.id] || 0) <= (i.minStock || 0)).map((i) => ({ name: i.name, qty: map[i.id] || 0 })); r = V.stock_low(c, d, low); }
+      else if (id === 'stock_low') { const map = BK._biz && BK._biz.stockMap ? BK._biz.stockMap() : {}; const low = (BK.state.items || []).filter((i) => BK._biz.tracks(i)).filter((i) => (map[i.id] || 0) <= (i.minStock || 0)).map((i) => ({ name: i.name, qty: map[i.id] || 0 })); r = V.stock_low(c, d, low); }
       else if (id === 'group_due') { const G = BK._group; let x = null; (BK.state.groups || []).forEach((g) => { if (x || !BK._group.hasDues(g)) return; const names = g.members.filter((m) => G.arrears(g, m.id, c.todayStr) > 0).map((m) => m.name); if (names.length) x = { name: g.name, late: names.length, names }; }); r = V.group_due(c, d, x); }
       else if (id === 'biz_daily') r = V.biz_daily(c, d, 'today');
       else r = V[id](c, d);

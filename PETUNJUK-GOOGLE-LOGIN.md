@@ -19,6 +19,8 @@ Catatan:
 Kode 10 = DEVELOPER_ERROR: Google menolak karena aplikasi (package + SHA-1) tidak cocok dengan konfigurasi OAuth proyekmu.
 Pemilih akun tetap bisa muncul, errornya baru keluar setelah memilih akun. Periksa berurutan:
 
+0. **Baca anotasi merah di halaman run Actions.** Build sekarang memeriksa `google-services.json` otomatis dan menuliskan penyebab pastinya
+   (SHA-1 belum terdaftar, package salah, atau Web client belum ada karena Google belum di-Enable). Ikuti pesan itu dulu.
 1. **Log build.** Buka Actions -> run terbaru -> langkah "Cek SHA-1 untuk login Google" dan "Tampilkan SHA-1 tanda tangan APK".
    SHA-1 yang tercetak harus `62:D9:FB:CF:38:C7:5A:70:C8:52:9F:2A:E1:2F:35:8A:85:05:49:1D`. Kalau berbeda, APK ditandatangani kunci lain.
 2. **Firebase Console** -> Project settings -> Your apps -> aplikasi Android `com.bukukass.app` -> pastikan SHA-1 di atas ada di "SHA certificate fingerprints". Setelah menambah, unduh ulang google-services.json ke root repo.

@@ -159,10 +159,13 @@
     const limits = (state.budgets || []).filter((b) => b.monthlyLimit > 0);
     const left = daysLeftInMonth();
     if (limits.length) {
-      const total = limits.reduce((s, b) => s + b.monthlyLimit, 0);
-      const used = spent.filter((t) => limits.some((b) => b.categoryId === t.categoryId)).reduce((s, t) => s + t.amount, 0);
-      const remain = total - used;
-      return { kind: 'budget', remain, perDay: remain / left, spentToday, left, total };
+      /* tiap anggaran punya periode & tanggal reset sendiri: jatah harian = jumlah (sisa / hari menuju reset) */
+      const sts = limits.map((b) => BK.budgetStatus(b));
+      const total = sts.reduce((s, x) => s + x.limit, 0);
+      const remain = sts.reduce((s, x) => s + (x.limit - x.spent), 0);
+      const perDay = sts.reduce((s, x) => s + (x.limit - x.spent) / x.daysLeft, 0);
+      const leftB = Math.min.apply(null, sts.map((x) => x.daysLeft));
+      return { kind: 'budget', remain, perDay, spentToday, left: leftB, total };
     }
     const inc = state.transactions.filter((t) => t.type === 'income' && BK.inReports(t) && t.date.slice(0, 7) === ymNow()).reduce((s, t) => s + t.amount, 0);
     if (inc > 0) {

@@ -48,12 +48,32 @@
     if (g.kind === 'patungan') return g.target > 0 && g.members.length ? Math.ceil(g.target / g.members.length / 100) * 100 : 0;
     return g.dues || 0;
   }
+  /* iuran harian: 'daily' tiap hari, 'weekdays' Senin–Jumat, 'monsat' Senin–Sabtu (days = hari JS yang ikut: 0=Min) */
+  const DAILY = {
+    daily: { label: 'harian', opt: 'Harian (tiap hari)', days: [0, 1, 2, 3, 4, 5, 6] },
+    weekdays: { label: 'harian (Senin–Jumat)', opt: 'Harian (Senin–Jumat)', days: [1, 2, 3, 4, 5] },
+    monsat: { label: 'harian (Senin–Sabtu)', opt: 'Harian (Senin–Sabtu)', days: [1, 2, 3, 4, 5, 6] }
+  };
+  /* jumlah hari iuran dari a sampai b (keduanya ikut dihitung) */
+  function countDays(a, b, days) {
+    const total = Math.round((b - a) / 864e5) + 1;
+    if (total <= 0) return 0;
+    const full = Math.floor(total / 7);
+    let n = full * days.length;
+    for (let i = 0; i < total - full * 7; i++) {
+      const d = new Date(a.getFullYear(), a.getMonth(), a.getDate() + full * 7 + i);
+      if (days.includes(d.getDay())) n++;
+    }
+    return n;
+  }
+  const isDuesDay = (g, iso) => !!DAILY[g.repeat] && DAILY[g.repeat].days.includes(new Date(iso + 'T00:00:00').getDay());
   function periodsDue(g, today) {
     if (!duesOf(g)) return 0;
     if (g.kind === 'patungan') return 1;
     if (!g.startDate || g.startDate > today) return 0;
     if (g.repeat === 'once') return 1;
     const a = new Date(g.startDate + 'T00:00:00'), b = new Date(today + 'T00:00:00');
+    if (DAILY[g.repeat]) return countDays(a, b, DAILY[g.repeat].days);
     if (g.repeat === 'weekly') return Math.floor((b - a) / (7 * 864e5)) + 1;
     let n = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
     if (b.getDate() < a.getDate()) n -= 1;
@@ -88,7 +108,7 @@
     const fields = [{ key: 'name', label: 'Nama kelompok', required: true, value: g && g.name, max: 40, placeholder: P.place }];
     if (P.useDues) {
       fields.push({ key: 'dues', label: P.duesLbl, type: 'money', value: g && g.dues ? g.dues : undefined });
-      fields.push({ key: 'repeat', label: 'Periode iuran', type: 'select', options: [['weekly', 'Mingguan'], ['monthly', 'Bulanan'], ['once', 'Sekali']], value: g ? g.repeat : P.repeat });
+      fields.push({ key: 'repeat', label: 'Periode iuran', type: 'select', options: [['daily', DAILY.daily.opt], ['weekdays', DAILY.weekdays.opt], ['monsat', DAILY.monsat.opt], ['weekly', 'Mingguan'], ['monthly', 'Bulanan'], ['once', 'Sekali']], value: g ? g.repeat : P.repeat });
       fields.push({ key: 'start', label: 'Mulai iuran', type: 'date', value: g ? g.startDate : todayISODate() });
     }
     if (P.targetLbl) fields.push({ key: 'target', label: P.targetLbl, type: 'money', value: g && g.target ? g.target : undefined });
@@ -232,7 +252,22 @@
   const totalIn = (g) => g.entries.filter((e) => e.type === 'in').reduce((s, e) => s + e.amount, 0);
   const totalOut = (g) => g.entries.filter((e) => e.type === 'out').reduce((s, e) => s + e.amount, 0);
   const th = (g) => THEME[g.kind] || THEME.kas;
-  const repeatLbl = (g) => (g.repeat === 'weekly' ? 'mingguan' : g.repeat === 'once' ? 'sekali' : 'bulanan');
+  const repeatLbl = (g) => (DAILY[g.repeat] ? DAILY[g.repeat].label : g.repeat === 'weekly' ? 'mingguan' : g.repeat === 'once' ? 'sekali' : 'bulanan');
+  /* kartu "Iuran hari ini" untuk kelompok dengan iuran harian */
+  function todayCardHTML(g, today) {
+    if (!DAILY[g.repeat] || !duesOf(g) || !g.members.length) return '';
+    if (!isDuesDay(g, today)) return `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">Iuran hari ini</span></div><small class="gp-note">Hari ini bukan hari iuran (${DAILY[g.repeat].label}). Istirahat dulu 😴</small></div>`;
+    if (g.startDate > today) return `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">Iuran hari ini</span></div><small class="gp-note">Iuran baru mulai ${formatDateShort(g.startDate)}.</small></div>`;
+    const dues = duesOf(g);
+    const paidToday = (m) => g.entries.filter((e) => e.type === 'in' && e.memberId === m.id && e.date === today).reduce((s, e) => s + e.amount, 0);
+    const done = g.members.filter((m) => paidToday(m) >= dues).length;
+    return `<div class="bz-card gp-today"><div class="bz-card-h"><span class="bz-card-t">Iuran hari ini · ${rp(dues)}</span><small>${done}/${g.members.length} sudah setor</small></div>
+      <i class="gp-prog big"><u style="width:${Math.max(3, Math.round((done / g.members.length) * 100))}%"></u></i>
+      <div class="gp-todaylist">${g.members.map((m) => paidToday(m) >= dues
+        ? `<span class="gp-chip-ok">✅ ${escapeHtml(m.name)}</span>`
+        : `<button type="button" class="gp-chip-todo" data-today="${m.id}" aria-label="Catat ${escapeHtml(m.name)} setor hari ini">${escapeHtml(m.name)} · Setor</button>`).join('')}</div>
+      ${done < g.members.length ? `<button type="button" class="bz-share" id="grp-today-all">Catat semua belum setor hari ini</button>` : '<small class="gp-note ok">Semua sudah setor hari ini 🎉</small>'}</div>`;
+  }
   function lunasCount(g, today) { return g.members.filter((m) => arrears(g, m.id, today) === 0).length; }
 
   function recapText(g) {
@@ -454,6 +489,7 @@
       </div>
       ${duesOf(g) && tot ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">Kelunasan iuran ${repeatLbl(g)} · ${rp(duesOf(g))}</span><small>${lun}/${tot} lunas</small></div>
         <i class="gp-prog big"><u style="width:${Math.max(3, Math.round((lun / tot) * 100))}%"></u></i>${arrTotal ? `<small class="gp-note neg">Total tunggakan ${rp(arrTotal)}</small>` : '<small class="gp-note ok">Semua anggota lunas 🎉</small>'}</div>` : ''}
+      ${todayCardHTML(g, today)}
       ${g.target > 0 && !PF.split && !PF.budget && !PF.savings ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">Target dana</span><small>${tgPct}%</small></div><i class="gp-prog big t"><u style="width:${Math.max(3, tgPct)}%"></u></i>
         <small class="gp-note">${rp(inn)} dari ${rp(g.target)}${inn >= g.target ? ' · Target tercapai! 🎉' : ' · kurang ' + rp(g.target - inn)}</small></div>` : ''}
       ${specialHTML(g, today, inn, out, nm)}
@@ -508,6 +544,26 @@
         if (!w) return;
         const pot = duesOf(g) * g.members.length;
         return entryForm(openId, 'out', w.memberId, { amount: pot > 0 ? Math.min(pot, Math.max(0, balance(g))) || pot : undefined, cat: 'Hadiah pemenang', note: 'Hadiah arisan', winnerId: w.id });
+      }
+      const tdy = t.closest('[data-today]');
+      if (tdy) {
+        const g = state.groups.find((x) => x.id === openId), m = g && g.members.find((x) => x.id === tdy.dataset.today);
+        if (!m || !duesOf(g)) return;
+        const day = todayISODate();
+        if (g.entries.some((x) => x.type === 'in' && x.memberId === m.id && x.date === day && x.amount >= duesOf(g))) return;
+        const ent = { id: DB.genId(), type: 'in', amount: duesOf(g), memberId: m.id, date: day, note: 'Iuran harian', cat: 'Iuran harian', createdAt: new Date().toISOString() };
+        return save(Object.assign({}, g, { entries: g.entries.concat([ent]) }), 'tambah', `Terima ${formatRupiah(ent.amount)} · ${g.name}`).then(() => showToast(m.name + ' setor ✅'));
+      }
+      if (t.closest('#grp-today-all')) {
+        const g = state.groups.find((x) => x.id === openId); if (!g || !duesOf(g)) return;
+        const day = todayISODate(), dues = duesOf(g), now = new Date().toISOString();
+        const add = g.members.filter((m) => g.entries.filter((x) => x.type === 'in' && x.memberId === m.id && x.date === day).reduce((s, x) => s + x.amount, 0) < dues)
+          .map((m) => ({ id: DB.genId(), type: 'in', amount: dues, memberId: m.id, date: day, note: 'Iuran harian', cat: 'Iuran harian', createdAt: now }));
+        if (!add.length) return;
+        return askConfirm(`Catat ${add.length} anggota setor ${formatRupiah(dues)} hari ini?`, async () => {
+          await save(Object.assign({}, g, { entries: g.entries.concat(add) }), 'tambah', `Terima ${formatRupiah(dues * add.length)} · ${g.name}`);
+          showToast(add.length + ' setoran dicatat ✅');
+        });
       }
       const pay = t.closest('[data-pay]');
       if (pay) {

@@ -985,9 +985,18 @@
     document.getElementById('btn-open-pin-config').addEventListener('click', () => openModal('modal-pin-config'));
 
     if (window.CloudSync && CloudSync.isReady()) {
-      CloudSync.onAuthChange(handleAuthState);
+      /* Tamu & pemasangan baru tidak punya sesi akun, jadi splash TIDAK perlu menunggu Firebase
+         (menunggu inilah yang membuat layar kosong lama saat pertama kali masuk).
+         Hanya pemilik akun yang kembali masuk yang menunggu jawaban Firebase. */
+      const noSession = isGuest() || currentOwner === 'guest';
+      let skipFirstNull = false, seenFirst = false;
+      if (noSession) { skipFirstNull = true; handleAuthState(null); }
+      CloudSync.onAuthChange((u) => {
+        if (skipFirstNull && !seenFirst) { seenFirst = true; if (!u) return; } // status awal "belum masuk" sudah ditangani
+        handleAuthState(u);
+      });
       // Jaga-jaga jika Firebase lambat merespons: jangan tahan splash selamanya
-      setTimeout(() => { if (!authResolved) handleAuthState(null, true); }, 3500);
+      if (!noSession) setTimeout(() => { if (!authResolved) handleAuthState(null, true); }, 3500);
     } else {
       document.getElementById('lg-config-note').hidden = false;
       handleAuthState(null);
@@ -1103,14 +1112,74 @@
       .reduce((s, t) => s + t.amount, 0);
   }
 
+  /* ---- Periode anggaran: bulanan atau tahunan, mulai di tanggal reset ----
+     Pemakaian dihitung dari jendela periode yang sedang berjalan, jadi anggaran
+     otomatis kembali ke nol tepat pada tanggal reset (tanpa data yang perlu diubah).
+     Tanggal 29–31 di bulan yang lebih pendek dipakai hari terakhir bulan itu. */
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
+  function mkIso(y, m, d) { // m boleh <0 atau >11; d dijepit ke hari terakhir bulan
+    const dt = new Date(y, m, 1);
+    const yy = dt.getFullYear(), mm = dt.getMonth();
+    return `${yy}-${pad2(mm + 1)}-${pad2(Math.min(d, daysIn(yy, mm)))}`;
+  }
+  function isoDayShift(iso, delta) {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d + delta);
+    return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+  }
+  function budgetCfg(b) {
+    const yearly = b && b.period === 'year';
+    const rd = Math.round(Number(b && b.resetDay));
+    const rm = Math.round(Number(b && b.resetMonth));
+    return {
+      yearly,
+      day: rd >= 1 && rd <= 31 ? rd : 1,
+      month: rm >= 1 && rm <= 12 ? rm : 1
+    };
+  }
+  function budgetWindow(b, ref) {
+    const c = budgetCfg(b);
+    const today = isoOf(ref instanceof Date ? ref : new Date());
+    let y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)) - 1;
+    const startOf = (yy, mm) => (c.yearly ? mkIso(yy, c.month - 1, c.day) : mkIso(yy, mm, c.day));
+    let from = startOf(y, m);
+    if (today < from) { if (c.yearly) y -= 1; else m -= 1; from = startOf(y, m); }
+    const next = c.yearly ? mkIso(y + 1, c.month - 1, c.day) : mkIso(y, m + 1, c.day);
+    const prev = c.yearly ? mkIso(y - 1, c.month - 1, c.day) : mkIso(y, m - 1, c.day);
+    return { from, to: isoDayShift(next, -1), next, prevFrom: prev, prevTo: isoDayShift(from, -1), today, period: c.yearly ? 'year' : 'month' };
+  }
+  function expenseSpent(categoryId, from, to) {
+    return state.transactions
+      .filter((t) => t.type === 'expense' && inReports(t) && t.categoryId === categoryId && t.date >= from && t.date <= to)
+      .reduce((s, t) => s + t.amount, 0);
+  }
+  function budgetStatus(b, ref) {
+    const win = budgetWindow(b, ref);
+    const limit = b.monthlyLimit || 0;
+    const spent = expenseSpent(b.categoryId, win.from, win.to);
+    const prevSpent = expenseSpent(b.categoryId, win.prevFrom, win.prevTo);
+    const daysLeft = Math.max(1, Math.round((new Date(win.next + 'T00:00:00') - new Date(win.today + 'T00:00:00')) / 864e5));
+    return {
+      win, limit, spent, prevSpent, daysLeft,
+      pct: limit > 0 ? Math.round((spent / limit) * 100) : 0,
+      prevPct: limit > 0 ? Math.round((prevSpent / limit) * 100) : 0,
+      yearly: win.period === 'year'
+    };
+  }
+  const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  function budgetPeriodLabel(b) {
+    const c = budgetCfg(b);
+    return c.yearly ? `Tahunan · reset tgl ${c.day} ${MONTH_NAMES[c.month - 1]}` : `Bulanan · reset tgl ${c.day}`;
+  }
+
   function budgetOverviewRows(ref) {
     return state.budgets
       .map((b) => {
         const category = categoryById(b.categoryId);
         if (!category) return null;
-        const spent = categorySpent(b.categoryId, ref);
-        const pct = b.monthlyLimit > 0 ? Math.round((spent / b.monthlyLimit) * 100) : 0;
-        return { budget: b, category, spent, pct };
+        const st = budgetStatus(b, ref);
+        return { budget: b, category, spent: st.spent, pct: st.pct, status: st };
       })
       .filter(Boolean)
       .sort((a, b) => b.pct - a.pct);
@@ -1857,8 +1926,11 @@
           <span class="budget-row-pct" style="color:var(--text-faint);font-weight:600;font-size:11.5px;">Belum diatur</span>
         </li>`;
       }
-      const pct = budget.monthlyLimit > 0 ? Math.round((spent / budget.monthlyLimit) * 100) : 0;
+      const st = budgetStatus(budget, now);
+      const pct = st.pct;
       const status = pct >= 100 ? 'over' : pct >= 80 ? 'warn' : 'ok';
+      const resetTxt = st.daysLeft <= 1 ? 'reset besok' : `reset ${st.daysLeft} hari lagi`;
+      const prevTxt = st.prevSpent > 0 ? ` · periode lalu ${formatRupiah(st.prevSpent)} (${st.prevPct}%)` : '';
       return `<li class="cat-row budget-set-row" data-cat-id="${c.id}" style="align-items:flex-start;flex-wrap:wrap;">
         ${categoryIconHTML(c, 34)}
         <span class="budget-row-info">
@@ -1867,7 +1939,8 @@
             <span class="budget-row-pct ${status}">${pct}%</span>
           </span>
           <div class="budget-row-bar-track"><div class="budget-row-bar-fill ${status}" style="width:${Math.min(100, pct)}%"></div></div>
-          <div class="budget-row-sub">${formatRupiah(spent)} dari ${formatRupiah(budget.monthlyLimit)}</div>
+          <div class="budget-row-sub">${formatRupiah(st.spent)} dari ${formatRupiah(budget.monthlyLimit)}</div>
+          <div class="budget-row-sub budget-row-period">${escapeHtml(budgetPeriodLabel(budget))} · ${resetTxt}${prevTxt}</div>
         </span>
       </li>`;
     }).join('');
@@ -1886,8 +1959,27 @@
     document.getElementById('budget-id').value = budget ? budget.id : '';
     document.getElementById('budget-modal-title').textContent = `Anggaran ${category.name}`;
     document.getElementById('budget-amount').value = budget ? budget.monthlyLimit.toLocaleString('id-ID') : '';
+    const cfg = budgetCfg(budget);
+    document.getElementById('budget-period').value = cfg.yearly ? 'year' : 'month';
+    document.getElementById('budget-reset-day').value = String(cfg.day);
+    document.getElementById('budget-reset-month').value = String(cfg.month);
+    syncBudgetPeriodUI();
     document.getElementById('budget-delete-btn').hidden = !budget;
     openModal('modal-budget');
+  }
+
+  /* Label & kolom bulan menyesuaikan pilihan Bulanan/Tahunan + pratinjau tanggal reset berikutnya */
+  function syncBudgetPeriodUI() {
+    const yearly = document.getElementById('budget-period').value === 'year';
+    document.getElementById('budget-limit-label').textContent = yearly ? 'Batas Tahunan' : 'Batas Bulanan';
+    document.getElementById('budget-reset-month-field').hidden = !yearly;
+    const dayEl = document.getElementById('budget-reset-day');
+    let d = Math.round(Number(dayEl.value));
+    const m = Number(document.getElementById('budget-reset-month').value) || 1;
+    const hint = document.getElementById('budget-reset-hint');
+    if (!(d >= 1 && d <= 31)) { hint.textContent = 'Isi tanggal 1–31.'; return; }
+    const w = budgetWindow({ period: yearly ? 'year' : 'month', resetDay: d, resetMonth: m }, new Date());
+    hint.textContent = `Pemakaian kembali ke nol tiap ${yearly ? 'tahun' : 'bulan'} pada tanggal ${d}${yearly ? ' ' + MONTH_NAMES[m - 1] : ''}. Reset berikutnya: ${formatDateShort(w.next)}.` + (d > 28 ? ' Di bulan yang lebih pendek dipakai hari terakhir bulan itu.' : '');
   }
 
   async function handleBudgetSubmit(e) {
@@ -1905,7 +1997,11 @@
       return;
     }
 
-    await DB.saveBudget({ id: id || undefined, categoryId, monthlyLimit: amount });
+    const period = document.getElementById('budget-period').value === 'year' ? 'year' : 'month';
+    const resetDay = Math.round(Number(document.getElementById('budget-reset-day').value));
+    const resetMonth = Math.round(Number(document.getElementById('budget-reset-month').value)) || 1;
+    if (!(resetDay >= 1 && resetDay <= 31)) { showToast('Tanggal reset harus antara 1 dan 31.'); return; }
+    await DB.saveBudget({ id: id || undefined, categoryId, monthlyLimit: amount, period, resetDay, resetMonth: period === 'year' ? resetMonth : 1 });
     await reloadAll();
     closeModal('modal-budget');
     renderAll();
@@ -2643,6 +2739,9 @@
     document.getElementById('form-budget').addEventListener('submit', handleBudgetSubmit);
     document.getElementById('budget-delete-btn').addEventListener('click', requestDeleteBudget);
     formatAmountInputLive(document.getElementById('budget-amount'));
+    ['budget-period', 'budget-reset-day', 'budget-reset-month'].forEach((id) => {
+      document.getElementById(id).addEventListener(id === 'budget-reset-day' ? 'input' : 'change', syncBudgetPeriodUI);
+    });
   }
 
   function bindPengaturan() {
@@ -3506,7 +3605,7 @@
     formatRupiah, escapeHtml, formatDateShort, todayISODate, parseAmount, monthLabel, daysUntil, debtRemaining,
     showToast, openModal, closeModal, askConfirm, switchView, reloadAll, renderAll, shake, celebrate,
     walletBalance, totalBalance, totalSavings, isInternal, inReports, categoryById, walletById, auditRec,
-    formatAmountInputLive, monthIncome, monthExpense,
+    formatAmountInputLive, monthIncome, monthExpense, budgetStatus, budgetWindow, budgetPeriodLabel,
     openTxModal, openDebtModal, setDebtType, openGoalTransferModal, setTxTypeSegment,
     setTxSource: (s) => { txFromScan = s; },
     setThemeMode, loadSettings, saveSettings, openWalletModal, openGoalModal, getReminders,

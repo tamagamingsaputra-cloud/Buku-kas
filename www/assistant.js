@@ -39,7 +39,8 @@
     const mon = range('month'), last = range('lastmonth');
     const budgets = (state.budgets || []).filter((b) => b.monthlyLimit > 0).map((b) => {
       const c = BK.categoryById(b.categoryId);
-      return { kategori: c ? c.name : '?', batas: b.monthlyLimit, terpakai: sum(inRange(expenses(), mon).filter((t) => t.categoryId === b.categoryId)) };
+      const st = BK.budgetStatus(b);
+      return { kategori: c ? c.name : '?', batas: b.monthlyLimit, terpakai: st.spent, periode: BK.budgetPeriodLabel(b) };
     });
     const info = BK._engage ? BK._engage.streakInfo() : null;
     return {
@@ -120,7 +121,7 @@
     if (has(q, /(anggaran|budget|limit)/)) {
       const bs = (state.budgets || []).filter((b) => b.monthlyLimit > 0);
       if (!bs.length) return 'Belum ada anggaran. Atur di menu Anggaran supaya aku bisa pantau.';
-      return bs.map((b) => { const c = BK.categoryById(b.categoryId); const used = sum(inRange(expenses(), mon).filter((t) => t.categoryId === b.categoryId)); const p = Math.round(used / b.monthlyLimit * 100); return `• ${c ? c.name : '?'}: ${rp(used)} / ${rp(b.monthlyLimit)} (${p}%)${p >= 100 ? ' 🚨' : p >= 80 ? ' ⚠️' : ''}`; }).join('\n');
+      return bs.map((b) => { const c = BK.categoryById(b.categoryId); const st = BK.budgetStatus(b); const used = st.spent; const p = st.pct; return `• ${c ? c.name : '?'}: ${rp(used)} / ${rp(b.monthlyLimit)} (${p}%, ${b.period === 'year' ? 'tahunan' : 'bulanan'}, reset ${st.daysLeft} hari lagi)${p >= 100 ? ' 🚨' : p >= 80 ? ' ⚠️' : ''}`; }).join('\n');
     }
     if (has(q, /(kategori|terbesar|paling banyak|paling boros|habis buat apa|buat apa)/)) {
       const c = catTotals(inRange(expenses(), mon));

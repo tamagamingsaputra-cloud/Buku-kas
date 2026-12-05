@@ -28,22 +28,22 @@
 
   /* ---------- profil usaha ---------- */
   const TYPES = {
-    kuliner: { l: 'Warung / Kuliner', e: '🍜', tip: 'Margin ideal makanan 55–70%. Pantau bahan baku dan jam ramai.' },
-    toko: { l: 'Toko / Retail', e: '🛍️', tip: 'Jaga stok minimal dan barang yang perputarannya cepat.' },
-    jasa: { l: 'Jasa', e: '🧰', tip: 'Biaya tetap (sewa, gaji) dominan, hitung titik impas rutin.' },
-    online: { l: 'Online Shop', e: '📦', tip: 'Perhatikan ongkir, retur, dan produk terlaris.' },
+    kuliner: { l: 'Warung / Kuliner', e: '🍜', tip: 'Margin ideal makanan 55–70%. Catat menu dan modal bahan per porsi; pantau jam ramai.', does: 'Menu tanpa stok (opsional dilacak), jenis pesanan, modal bahan per porsi' },
+    toko: { l: 'Toko / Retail', e: '🛍️', tip: 'Jaga stok minimal dan barang yang perputarannya cepat.', does: 'Stok barang, barang masuk, koreksi stok, prediksi stok habis' },
+    jasa: { l: 'Jasa', e: '🧰', tip: 'Tanpa stok. Biaya tetap (sewa, gaji) dominan, hitung titik impas rutin.', does: 'Daftar layanan & tarif, lokasi layanan, tanpa stok' },
+    online: { l: 'Online Shop', e: '📦', tip: 'Perhatikan ongkir, biaya platform, retur, dan produk terlaris.', does: 'Stok produk, platform penjualan, ongkir & biaya platform per pesanan' },
     lain: { l: 'Usaha Lainnya', e: '🏪', tip: 'Catat tiap penjualan dan biaya supaya laba bersih jelas.' }
   };
   const profile = () => { const s = BK.loadSettings(); return Object.assign({ name: '', type: 'lain' }, s.bizProfile || {}); };
-  function profileForm() {
+  function profileForm(first) {
     const p = profile();
     B.dynForm({
-      title: 'Profil Usaha',
+      title: first === true ? 'Jenis usahamu apa?' : 'Profil Usaha',
       fields: [
-        { key: 'name', label: 'Nama usaha', value: p.name, max: 40, placeholder: 'Contoh: Warung Bu Tini' },
-        { key: 'type', label: 'Jenis usaha', type: 'select', options: Object.entries(TYPES).map(([k, v]) => [k, v.e + ' ' + v.l]), value: p.type }
+        { key: 'type', label: 'Jenis usaha', type: 'select', options: Object.entries(TYPES).map(([k, v]) => [k, v.e + ' ' + v.l]), value: p.type, hint: 'Menentukan fitur dan istilah di menu Usaha. Jasa tidak memakai stok; Kuliner memakai menu; Online Shop punya platform dan ongkir. Bisa diubah kapan saja.' },
+        { key: 'name', label: 'Nama usaha', value: p.name, max: 40, placeholder: 'Contoh: Warung Bu Tini' }
       ],
-      onSubmit: async (v) => { const s = BK.loadSettings(); s.bizProfile = { name: v.name, type: TYPES[v.type] ? v.type : 'lain' }; BK.saveSettings(s); B.rerender(); showToast('Profil usaha disimpan.'); }
+      onSubmit: async (v) => { const s = BK.loadSettings(); s.bizProfile = { name: v.name, type: TYPES[v.type] ? v.type : 'lain' }; BK.saveSettings(s); B.rerender(); showToast('Profil usaha disimpan. ' + TYPES[s.bizProfile.type].does + '.'); }
     });
   }
   const bizName = () => profile().name || 'Usaha saya';
@@ -56,7 +56,7 @@
     return n / days;
   }
   function predictions(map) {
-    return state.items.map((i) => {
+    return state.items.filter(B.tracks).map((i) => {
       const st = map[i.id] || 0, avg = soldPerDay(i.id, 14);
       const days = avg > 0 ? st / avg : Infinity;
       return { i, st, avg, days };
@@ -64,7 +64,7 @@
   }
   function shoppingList(map) {
     const out = [];
-    state.items.forEach((i) => {
+    state.items.filter(B.tracks).forEach((i) => {
       const st = map[i.id] || 0, avg = soldPerDay(i.id, 14);
       const low = st <= i.minStock && (i.minStock > 0 || st <= 0);
       const soon = avg > 0 && st / avg <= 5;
@@ -147,6 +147,23 @@
   }
   function dunText(o) { return `Halo ${o.name}, ini pengingat dari ${bizName()}. Masih ada sisa pembayaran ${rp(o.amount)}. Mohon dilunasi ya, terima kasih banyak 🙏`; }
 
+  /* rekap per saluran/lokasi (Kuliner: jenis pesanan, Jasa: lokasi, Online: platform) */
+  function cardChannels() {
+    const C = B.cfg();
+    if (!C.channels) return '';
+    const r = B.periodRange('month');
+    const by = {};
+    state.sales.filter((s) => s.date >= r.from && s.date <= r.to && s.channel).forEach((s) => {
+      const o = by[s.channel] || (by[s.channel] = { n: 0, v: 0 }); o.n++; o.v += s.subtotal - s.discount;
+    });
+    const rows = Object.entries(by).sort((a, b) => b[1].v - a[1].v);
+    if (!rows.length) return `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">${ic(P.list, 16)} ${escapeHtml(C.channelLbl)}</span><small>bulan ini</small></div><small class="bx-note">Pilih ${escapeHtml(C.channelLbl.toLowerCase())} saat mencatat penjualan, rekapnya muncul di sini.</small></div>`;
+    const mx = Math.max.apply(null, rows.map(([, o]) => o.v).concat([1]));
+    return `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">${ic(P.list, 16)} ${escapeHtml(C.channelLbl)}</span><small>bulan ini</small></div>
+      ${rows.map(([k, o]) => `<div class="bx-pr"><span>${escapeHtml(k)}</span><i><u style="width:${Math.max(6, Math.round((o.v / mx) * 100))}%"></u></i><b>${rp(o.v)}</b></div>`).join('')}
+      <small class="bx-note">${rows.map(([k, o]) => k + ': ' + o.n + ' transaksi').join(' · ')}</small></div>`;
+  }
+
   BK._bizExt = function (tab, root, map) {
     if (!root) return;
     const add = (html, where) => root.insertAdjacentHTML(where || 'beforeend', html);
@@ -154,13 +171,13 @@
       const rep = B.report('month');
       add(cardProfile(rep) + cardPOS(), 'afterbegin');
       const shareBtn = root.querySelector('#biz-share');
-      const html = cardBEP() + cardBusyDay() + cardPredict(map) + cardDun();
+      const html = cardChannels() + cardBEP() + cardBusyDay() + cardPredict(map) + cardDun();
       if (shareBtn) shareBtn.insertAdjacentHTML('beforebegin', html); else add(html);
     } else if (tab === 'jual') {
       add(cardPOS(), 'afterbegin');
     } else if (tab === 'pelanggan') {
       add(cardDun(), 'afterbegin');
-    } else if (tab === 'stok') {
+    } else if (tab === 'stok' && B.cfg().stock) {
       const sl = shoppingList(map);
       const strip = root.querySelector('.bz-strip');
       if (strip && sl.length) strip.insertAdjacentHTML('afterend', `<button type="button" class="bx-shopbtn" id="bx-shop">${ic(P.list, 16)} Daftar belanja otomatis (${sl.length} barang)</button>`);
@@ -172,7 +189,7 @@
   function posTotal() { return state.items.reduce((a, i) => a + (cart[i.id] || 0) * i.sellPrice, 0); }
   function posCount() { return Object.values(cart).reduce((a, n) => a + n, 0); }
   function openPOS() {
-    if (!state.items.length) { showToast('Tambahkan barang dulu di tab Stok.'); return; }
+    if (!state.items.length) { showToast(`Tambahkan ${B.cfg().item.toLowerCase()} dulu di tab ${B.cfg().tab}.`); return; }
     if (!state.wallets.length) { showToast('Tambahkan dompet dulu.'); return; }
     if (document.getElementById('pos-ov')) return;
     cart = {}; posQ = '';
@@ -191,24 +208,24 @@
   function gridHTML() {
     const map = B.stockMap(), q = posQ.trim().toLowerCase();
     const list = state.items.filter((i) => !q || i.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
-    if (!list.length) return '<div class="pos-empty">Barang tidak ditemukan</div>';
+    if (!list.length) return `<div class="pos-empty">${B.cfg().item} tidak ditemukan</div>`;
     return list.map((i, n) => {
-      const st = map[i.id] || 0, c = cart[i.id] || 0, out = st <= 0;
+      const trk = B.tracks(i), st = map[i.id] || 0, c = cart[i.id] || 0, out = trk && st <= 0;
       return `<div class="pos-tile${c ? ' on' : ''}${out ? ' out' : ''}" data-add="${i.id}" style="--i:${n}"><span class="pos-ti">${BK.iconHTML(i.name, 40, 'bag')}</span>
-        <b>${escapeHtml(i.name)}</b><small>${formatRupiah(i.sellPrice)}</small><em>${out ? 'habis' : 'stok ' + qty(st)}</em>
+        <b>${escapeHtml(i.name)}</b><small>${formatRupiah(i.sellPrice)}</small>${trk ? `<em>${out ? 'habis' : 'stok ' + qty(st)}</em>` : ''}
         ${c ? `<span class="pos-badge">${qty(c)}</span><button type="button" class="pos-minus" data-sub="${i.id}" aria-label="Kurangi ${escapeHtml(i.name)}">${ic(P.minus, 14)}</button>` : ''}</div>`;
     }).join('');
   }
   function drawPOS(ov) {
     ov.innerHTML = `<div class="pos-top"><button type="button" class="pos-x" id="pos-close" aria-label="Tutup kasir">${ic(P.x, 20)}</button><b>Kasir Cepat</b><button type="button" class="pos-clear" id="pos-clear">Kosongkan</button></div>
-      <label class="pos-search"><input id="pos-q" type="search" placeholder="Cari barang…" autocomplete="off" value="${escapeHtml(posQ)}" /></label>
+      <label class="pos-search"><input id="pos-q" type="search" placeholder="Cari ${B.cfg().items}…" autocomplete="off" value="${escapeHtml(posQ)}" /></label>
       <div class="pos-grid">${gridHTML()}</div>
-      <div class="pos-bar"><span class="pos-sum"><small>${posCount() ? qty(posCount()) + ' barang' : 'Keranjang kosong'}</small><b id="pos-total">${rp(posTotal())}</b></span><button type="button" class="pos-pay" id="pos-pay"${posCount() ? '' : ' disabled'}>Bayar</button></div>`;
+      <div class="pos-bar"><span class="pos-sum"><small>${posCount() ? qty(posCount()) + ' ' + B.cfg().items : 'Keranjang kosong'}</small><b id="pos-total">${rp(posTotal())}</b></span><button type="button" class="pos-pay" id="pos-pay"${posCount() ? '' : ' disabled'}>Bayar</button></div>`;
   }
   function refreshPOSBar(ov) {
     const g = ov.querySelector('.pos-grid'); if (g) g.innerHTML = gridHTML();
     const t = ov.querySelector('#pos-total'); if (t) { t.textContent = rp(posTotal()); t.classList.remove('bump'); void t.offsetWidth; t.classList.add('bump'); }
-    const s = ov.querySelector('.pos-sum small'); if (s) s.textContent = posCount() ? qty(posCount()) + ' barang' : 'Keranjang kosong';
+    const s = ov.querySelector('.pos-sum small'); if (s) s.textContent = posCount() ? qty(posCount()) + ' ' + B.cfg().items : 'Keranjang kosong';
     const b = ov.querySelector('#pos-pay'); if (b) b.disabled = !posCount();
   }
   function posClick(e, ov) {
@@ -219,8 +236,8 @@
     if (sub) { const id = sub.dataset.sub; cart[id] = Math.max(0, (cart[id] || 0) - 1); if (!cart[id]) delete cart[id]; return refreshPOSBar(ov); }
     const add = t.closest('[data-add]');
     if (add) {
-      const id = add.dataset.add, st = B.stockMap()[id] || 0;
-      if ((cart[id] || 0) + 1 > st) { showToast('Stok tidak cukup.'); return; }
+      const id = add.dataset.add, st = B.stockMap()[id] || 0, itm = state.items.find((x) => x.id === id);
+      if (B.tracks(itm) && (cart[id] || 0) + 1 > st) { showToast('Stok tidak cukup.'); return; }
       cart[id] = (cart[id] || 0) + 1;
       refreshPOSBar(ov);
       const tile = ov.querySelector(`[data-add="${id}"]`); if (tile) { tile.classList.remove('pop'); void tile.offsetWidth; tile.classList.add('pop'); }
@@ -243,7 +260,7 @@
     const quick = [total, Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000, Math.ceil(total / 50000) * 50000, Math.ceil(total / 100000) * 100000].filter((v, i, a) => v >= total && a.indexOf(v) === i).slice(0, 4);
     ov.innerHTML = `<div class="pos-top"><button type="button" class="pos-x" id="pos-back" aria-label="Kembali">${ic('<path d="M15 18l-6-6 6-6"/>', 20)}</button><b>Pembayaran</b><span></span></div>
       <div class="pos-pay-body">
-        <div class="pos-bill"><small>Total tagihan</small><b>${rp(total)}</b><span>${qty(posCount())} barang</span></div>
+        <div class="pos-bill"><small>Total tagihan</small><b>${rp(total)}</b><span>${qty(posCount())} ${B.cfg().items}</span></div>
         <div class="pos-seg"><button type="button" id="pos-method-cash" class="${method === 'cash' ? 'on' : ''}">💵 Tunai</button><button type="button" id="pos-method-credit" class="${method === 'credit' ? 'on' : ''}">📝 Utang</button></div>
         ${method === 'cash' ? `<label class="field"><span class="field-label">Uang diterima</span><div class="amount-input"><span class="amount-prefix">Rp</span><input id="pos-recv" type="text" inputmode="numeric" placeholder="${total.toLocaleString('id-ID')}" /></div></label>
           <div class="pos-quick">${quick.map((v) => `<button type="button" data-q="${v}">${v === total ? 'Uang pas' : formatRupiah(v)}</button>`).join('')}</div><div id="pos-change" class="ok">Kembalian ${rp(0)}</div>` : '<p class="field-hint">Penjualan dicatat sebagai piutang pelanggan. Nama pelanggan wajib diisi.</p>'}
@@ -266,7 +283,7 @@
     let subtotal = 0, cost = 0;
     for (const i of state.items) {
       const q = cart[i.id] || 0; if (!(q > 0)) continue;
-      if (q > (map[i.id] || 0)) { showToast(`Stok ${i.name} tidak cukup.`); return; }
+      if (B.tracks(i) && q > (map[i.id] || 0)) { showToast(`Stok ${i.name} tidak cukup.`); return; }
       lines.push({ id: DB.genId(), itemId: i.id, name: i.name, qty: q, price: i.sellPrice, cost: i.buyPrice });
       subtotal += Math.round(q * i.sellPrice); cost += Math.round(q * i.buyPrice);
     }
@@ -285,7 +302,7 @@
       const date = todayISODate(), now = new Date().toISOString(), saleId = DB.genId();
       const sale = { id: saleId, date, customer, walletId, method: method === 'credit' ? 'credit' : 'cash', note: 'Kasir cepat', subtotal, discount: 0, tax: 0, total, cost, paid, lines, createdAt: now };
       const ops = [{ s: 'sales', put: sale }];
-      lines.forEach((l) => ops.push({ s: 'stockmoves', put: { id: DB.genId(), itemId: l.itemId, kind: 'sale', qty: -l.qty, unitCost: l.cost, date, note: 'Penjualan' + (customer ? ' ke ' + customer : ''), refId: saleId, createdAt: now } }));
+      lines.filter((l) => B.tracks(state.items.find((i) => i.id === l.itemId))).forEach((l) => ops.push({ s: 'stockmoves', put: { id: DB.genId(), itemId: l.itemId, kind: 'sale', qty: -l.qty, unitCost: l.cost, date, note: 'Penjualan' + (customer ? ' ke ' + customer : ''), refId: saleId, createdAt: now } }));
       if (paid > 0) {
         const cat = await B.ensureCategory('Penjualan', 'income');
         ops.push({ s: 'transactions', put: { id: DB.genId(), type: 'income', amount: paid, categoryId: cat.id, walletId, date, note: 'Penjualan' + (customer ? ' ke ' + customer : ''), biz: 'sale', saleId, source: 'manual', createdAt: now } });
@@ -325,6 +342,7 @@
     if (t.closest('#bx-dun-all')) return BK.shareText('Tagihan piutang', owedBy().map(dunText).join('\n\n'));
   });
   BK._biz.openPOS = openPOS;
+  BK._biz.profileForm = profileForm;
   BK._biz.predictions = () => predictions(B.stockMap());
   BK._biz.shoppingList = () => shoppingList(B.stockMap());
   BK._biz.profile = profile;

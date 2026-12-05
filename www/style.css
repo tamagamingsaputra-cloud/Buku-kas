@@ -920,6 +920,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .budget-row-bar-fill.warn { background: var(--gold); }
 .budget-row-bar-fill.over { background: var(--danger); }
 .budget-row-sub { font-size: 11px; color: var(--text-faint); margin-top: 4px; }
+.budget-row-period { margin-top: 2px; opacity: .9; }
 
 /* ===================== TABUNGAN: ringkasan & statistik ===================== */
 .saving-total-card {
@@ -2626,3 +2627,11 @@ body {
 .dw-cuan.is-down { --bg:#FFF0DC; --ac:#D9480F; }
 .dw-saldo .dw-art { filter: saturate(1.35) contrast(1.05); }
 .dw-meter .dw-art { color: var(--ac); }
+
+/* Iuran harian (Kas Kelompok) */
+.gp-todaylist { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.gp-chip-ok, .gp-chip-todo { font: inherit; font-size: 12px; font-weight: 700; padding: 6px 11px; border-radius: 999px; border: 0; white-space: nowrap; }
+.gp-chip-ok { background: rgba(16,185,129,.16); color: #047857; }
+.gp-chip-todo { background: rgba(99,102,241,.14); color: #4F46E5; cursor: pointer; border: 1px dashed rgba(99,102,241,.5); }
+.gp-chip-todo:active { transform: scale(.96); }
+html[data-theme="dark"] .gp-chip-ok { color: #6EE7B7; } html[data-theme="dark"] .gp-chip-todo { color: #A5B4FC; }

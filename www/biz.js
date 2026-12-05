@@ -29,6 +29,25 @@
   const fmtQty = (n) => String(r3(n)).replace('.', ',');
   const parseQty = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return isFinite(n) ? r3(n) : NaN; };
 
+  /* ---------- jenis usaha: tiap jenis punya istilah & fitur sendiri ----------
+     stock        : jenis ini mengenal stok sama sekali (Jasa: tidak)
+     trackDefault : barang baru otomatis dilacak stoknya (Kuliner: menu dibuat saat dipesan, jadi tidak)
+     channels     : daftar saluran/lokasi penjualan yang dicatat di tiap penjualan (opsional)
+     fee          : ada kolom ongkir & biaya platform yang menjadi biaya operasional penjualan itu */
+  const BIZ_TYPES = {
+    toko: { stock: true, trackDefault: true, item: 'Barang', items: 'barang', top: 'Produk terlaris', tab: 'Stok', unit: 'pcs', buy: 'Harga beli', sell: 'Harga jual', add: 'Barang', emptyT: 'Belum ada barang', emptyD: 'Tambahkan barang dagangan pertamamu, lalu catat stok masuk dan penjualan.', channels: null, fee: false },
+    kuliner: { stock: true, trackDefault: false, item: 'Menu', items: 'menu', top: 'Menu terlaris', tab: 'Menu', unit: 'porsi', buy: 'Modal bahan per porsi (HPP)', sell: 'Harga jual', add: 'Menu', emptyT: 'Belum ada menu', emptyD: 'Tambahkan menu jualanmu. Stok bahan bisa dilacak bila perlu, tidak wajib.', channelLbl: 'Jenis pesanan', channels: ['Makan di tempat', 'Bawa pulang', 'Pesan antar (GoFood/Grab/Shopee)'], fee: false },
+    jasa: { stock: false, trackDefault: false, item: 'Layanan', items: 'layanan', top: 'Layanan terlaris', tab: 'Layanan', unit: 'kali', buy: 'Modal bahan per layanan (opsional)', sell: 'Tarif', add: 'Layanan', emptyT: 'Belum ada layanan', emptyD: 'Tambahkan layanan yang kamu jual beserta tarifnya. Tidak perlu mengisi stok.', channelLbl: 'Lokasi layanan', channels: ['Di tempat usaha', 'Datang ke pelanggan', 'Online'], fee: false },
+    online: { stock: true, trackDefault: true, item: 'Produk', items: 'produk', top: 'Produk terlaris', tab: 'Stok', unit: 'pcs', buy: 'Harga modal', sell: 'Harga jual', add: 'Produk', emptyT: 'Belum ada produk', emptyD: 'Tambahkan produk jualanmu, lalu catat stok masuk dan pesanan dari tiap platform.', channelLbl: 'Platform / asal pesanan', channels: ['Shopee', 'Tokopedia', 'TikTok Shop', 'WhatsApp / Instagram', 'Lainnya'], fee: true, feeLbl: 'Ongkir & biaya platform (ditanggung penjual)' },
+    lain: { stock: true, trackDefault: true, item: 'Barang', items: 'barang', top: 'Produk terlaris', tab: 'Stok', unit: 'pcs', buy: 'Harga beli', sell: 'Harga jual', add: 'Barang', emptyT: 'Belum ada barang', emptyD: 'Tambahkan barang dagangan pertamamu, lalu catat stok masuk dan penjualan.', channels: null, fee: false }
+  };
+  function bizTypeKey() { const p = (BK.loadSettings() || {}).bizProfile; return p && BIZ_TYPES[p.type] ? p.type : 'lain'; }
+  const cfg = () => BIZ_TYPES[bizTypeKey()];
+  /* barang lama (tanpa field track) dianggap dilacak; Jasa tidak pernah melacak stok */
+  const tracks = (i) => cfg().stock && !!i && i.track !== false;
+  const trackedItems = () => state.items.filter(tracks);
+  const isLow = (i, map) => tracks(i) && map[i.id] <= i.minStock && (i.minStock > 0 || map[i.id] <= 0);
+
   /* ---------- stok (diturunkan dari riwayat) ---------- */
   function stockOf(item, moves) {
     const list = moves || state.stockmoves;
@@ -111,47 +130,57 @@
   /* ======================= BARANG ======================= */
   function itemForm(id) {
     const it = id ? state.items.find((x) => x.id === id) : null;
+    const C = cfg(), low = C.item.toLowerCase();
+    const wasTracked = it ? it.track !== false : C.trackDefault;
+    const fields = [
+      { key: 'name', label: 'Nama ' + low, required: true, value: it && it.name, max: 40 },
+      { key: 'sku', label: 'SKU / kode (opsional)', value: it && it.sku, max: 24, hidden: !C.stock },
+      { key: 'unit', label: 'Satuan', value: it ? it.unit : C.unit, max: 10 },
+      { key: 'buy', label: C.buy, type: 'money', value: it && it.buyPrice },
+      { key: 'sell', label: C.sell, type: 'money', required: true, value: it && it.sellPrice }
+    ];
+    if (C.stock) {
+      fields.push({ key: 'track', label: 'Lacak stok?', type: 'select', options: [['yes', 'Ya, hitung stok ' + low + ' ini'], ['no', 'Tidak (tanpa stok)']], value: wasTracked ? 'yes' : 'no', hint: bizTypeKey() === 'kuliner' ? 'Menu biasanya tanpa stok. Aktifkan hanya untuk bahan atau menu yang jumlahnya terbatas.' : 'Pilih Tidak bila ' + low + ' ini tidak punya stok.' });
+      fields.push({ key: 'open', label: 'Stok awal', type: 'number', value: it ? undefined : 0, hidden: !!it, hint: it ? '' : 'Hanya dipakai bila stok dilacak. Mengubah stok kemudian: pakai ' + (bizTypeKey() === 'jasa' ? '' : 'Barang masuk atau ') + 'Koreksi stok.' });
+      fields.push({ key: 'min', label: 'Stok minimum (peringatan)', type: 'number', value: it ? it.minStock : 0 });
+    }
     dynForm({
-      title: it ? 'Edit Barang' : 'Tambah Barang',
+      title: (it ? 'Edit ' : 'Tambah ') + C.item,
       submitText: 'Simpan',
-      fields: [
-        { key: 'name', label: 'Nama barang', required: true, value: it && it.name, max: 40 },
-        { key: 'sku', label: 'SKU / kode (opsional)', value: it && it.sku, max: 24 },
-        { key: 'unit', label: 'Satuan', value: it ? it.unit : 'pcs', max: 10 },
-        { key: 'buy', label: 'Harga beli', type: 'money', value: it && it.buyPrice },
-        { key: 'sell', label: 'Harga jual', type: 'money', required: true, value: it && it.sellPrice },
-        { key: 'open', label: 'Stok awal', type: 'number', value: it ? undefined : 0, hidden: !!it, hint: it ? '' : 'Untuk mengubah stok kemudian, pakai Barang masuk atau Koreksi stok.' },
-        { key: 'min', label: 'Stok minimum (peringatan)', type: 'number', value: it ? it.minStock : 0 }
-      ],
+      fields,
       danger: it ? { text: 'Hapus' } : null,
       onSubmit: async (v) => {
-        if (!v.name) { showToast('Nama barang wajib diisi.'); return false; }
-        if (state.items.some((x) => x.id !== id && x.name.toLowerCase() === v.name.toLowerCase())) { showToast('Nama barang sudah ada.'); return false; }
-        if (v.sell <= 0) { showToast('Harga jual harus lebih dari 0.'); return false; }
-        const open = it ? it.openingStock : v.open;
-        if (isNaN(open) || open < 0 || isNaN(v.min) || v.min < 0) { showToast('Stok tidak valid.'); return false; }
-        const item = Object.assign({}, it || {}, { id: id || DB.genId(), name: v.name, sku: v.sku, unit: v.unit || 'pcs', buyPrice: v.buy, sellPrice: v.sell, openingStock: open, minStock: v.min });
+        if (!v.name) { showToast('Nama ' + low + ' wajib diisi.'); return false; }
+        if (state.items.some((x) => x.id !== id && x.name.toLowerCase() === v.name.toLowerCase())) { showToast('Nama ' + low + ' sudah ada.'); return false; }
+        if (v.sell <= 0) { showToast(C.sell + ' harus lebih dari 0.'); return false; }
+        const track = C.stock && v.track === 'yes';
+        const open = !track ? (it ? it.openingStock : 0) : (it ? it.openingStock : v.open);
+        const min = track ? v.min : (it ? it.minStock : 0);
+        if (track && (isNaN(open) || open < 0 || isNaN(min) || min < 0)) { showToast('Stok tidak valid.'); return false; }
+        const item = Object.assign({}, it || {}, { id: id || DB.genId(), name: v.name, sku: C.stock ? v.sku : (it ? it.sku : ''), unit: v.unit || C.unit, buyPrice: v.buy, sellPrice: v.sell, openingStock: open || 0, minStock: min || 0, track: C.stock ? track : false });
         await DB.atomic([{ s: 'items', put: item }, BK.auditRec(it ? 'ubah' : 'tambah', 'barang', item.id, `${item.name} · jual ${formatRupiah(item.sellPrice)}`)]);
-        await refresh(); showToast(it ? 'Barang diperbarui.' : 'Barang ditambahkan.');
+        await refresh(); showToast(it ? C.item + ' diperbarui.' : C.item + ' ditambahkan.');
       }
     });
     if (it) $('dyn-danger').onclick = () => {
       const used = state.stockmoves.some((m) => m.itemId === id) || state.sales.some((s) => s.lines.some((l) => l.itemId === id));
-      if (used) { showToast('Barang punya riwayat stok/penjualan sehingga tidak bisa dihapus. Atur stoknya ke 0.'); return; }
-      askConfirm('Hapus barang ini?', async () => {
+      if (used) { showToast(`${cfg().item} ini sudah punya riwayat stok/penjualan sehingga tidak bisa dihapus.` + (tracks(it) ? ' Atur stoknya ke 0.' : '')); return; }
+      askConfirm(`Hapus ${cfg().item.toLowerCase()} ini?`, async () => {
         await DB.atomic([{ s: 'items', del: id }, BK.auditRec('hapus', 'barang', id, 'Hapus barang ' + it.name)]);
-        await refresh(); closeModal('modal-dyn'); showToast('Barang dihapus.');
+        await refresh(); closeModal('modal-dyn'); showToast(cfg().item + ' dihapus.');
       });
     };
   }
 
   function restockForm() {
-    if (!state.items.length) { showToast('Tambahkan barang dulu.'); return; }
+    if (!cfg().stock) { showToast('Jenis usaha ini tidak memakai stok.'); return; }
+    if (!state.items.length) { showToast(`Tambahkan ${cfg().item.toLowerCase()} dulu.`); return; }
+    if (!trackedItems().length) { showToast(`Belum ada ${cfg().item.toLowerCase()} yang dilacak stoknya. Aktifkan "Lacak stok" di data ${cfg().item.toLowerCase()}.`); return; }
     if (!state.wallets.length) { showToast('Tambahkan dompet dulu.'); return; }
     dynForm({
-      title: 'Barang Masuk (Beli Stok)',
+      title: bizTypeKey() === 'kuliner' ? 'Bahan Masuk (Beli Stok)' : 'Barang Masuk (Beli Stok)',
       fields: [
-        { key: 'item', label: 'Barang', type: 'select', options: state.items.map((i) => [i.id, i.name]) },
+        { key: 'item', label: cfg().item, type: 'select', options: trackedItems().map((i) => [i.id, i.name]) },
         { key: 'qty', label: 'Jumlah masuk', type: 'number', required: true },
         { key: 'total', label: 'Total harga beli', type: 'money', required: true },
         { key: 'supplier', label: 'Pemasok (wajib bila utang)', max: 40 },
@@ -190,12 +219,13 @@
   }
 
   function adjustForm() {
-    if (!state.items.length) { showToast('Tambahkan barang dulu.'); return; }
+    if (!cfg().stock) { showToast('Jenis usaha ini tidak memakai stok.'); return; }
+    if (!trackedItems().length) { showToast(`Belum ada ${cfg().item.toLowerCase()} yang dilacak stoknya.`); return; }
     const map = stockMap();
     dynForm({
       title: 'Koreksi Stok',
       fields: [
-        { key: 'item', label: 'Barang', type: 'select', options: state.items.map((i) => [i.id, `${i.name} (stok ${fmtQty(map[i.id])})`]) },
+        { key: 'item', label: cfg().item, type: 'select', options: trackedItems().map((i) => [i.id, `${i.name} (stok ${fmtQty(map[i.id])})`]) },
         { key: 'count', label: 'Jumlah stok sebenarnya (hasil hitung)', type: 'number', required: true },
         { key: 'note', label: 'Alasan', placeholder: 'Contoh: rusak, hilang, salah hitung', max: 60 }
       ],
@@ -221,8 +251,8 @@
     const stock = stockMap();
     $('sale-lines').innerHTML = saleLines.map((l) => `
       <div class="sale-line" data-uid="${l.uid}">
-        <label class="field"><span class="field-label">Barang</span><select data-f="item">${state.items.map((i) => `<option value="${i.id}"${i.id === l.itemId ? ' selected' : ''}>${escapeHtml(i.name)} (stok ${fmtQty(stock[i.id])})</option>`).join('')}</select></label>
-        <label class="field"><span class="field-label">Jml</span><input type="text" inputmode="decimal" data-f="qty" value="${escapeHtml(l.qty)}" /></label>
+        <label class="field"><span class="field-label">${cfg().item}</span><select data-f="item">${state.items.map((i) => `<option value="${i.id}"${i.id === l.itemId ? ' selected' : ''}>${escapeHtml(i.name)}${tracks(i) ? ` (stok ${fmtQty(stock[i.id])})` : ''}</option>`).join('')}</select></label>
+        <label class="field"><span class="field-label">${bizTypeKey() === 'jasa' ? 'Qty' : 'Jml'}</span><input type="text" inputmode="decimal" data-f="qty" value="${escapeHtml(l.qty)}" /></label>
         <button type="button" data-f="del" aria-label="Hapus baris">&times;</button>
         <label class="field price"><span class="field-label">Harga satuan (Rp)</span><input type="text" inputmode="numeric" data-f="price" value="${Number(l.price).toLocaleString('id-ID')}" /></label>
       </div>`).join('');
@@ -255,10 +285,16 @@
   }
 
   function openSale() {
-    if (!state.items.length) { showToast('Tambahkan barang dulu di tab Stok.'); return; }
+    if (!state.items.length) { showToast(`Tambahkan ${cfg().item.toLowerCase()} dulu di tab ${cfg().tab}.`); return; }
     if (!state.wallets.length) { showToast('Tambahkan dompet dulu.'); return; }
     saleLines = [newLine()];
     $('form-sale').reset();
+    const C = cfg();
+    $('sale-add-line').textContent = '+ Tambah ' + C.item.toLowerCase();
+    $('sale-channel-field').hidden = !C.channels;
+    if (C.channels) { $('sale-channel-label').textContent = C.channelLbl; $('sale-channel').innerHTML = C.channels.map((c) => `<option>${escapeHtml(c)}</option>`).join(''); }
+    $('sale-fee-field').hidden = !C.fee;
+    if (C.fee) $('sale-fee-label').textContent = C.feeLbl;
     $('sale-wallet').innerHTML = state.wallets.map((w) => `<option value="${w.id}">${escapeHtml(w.name)}</option>`).join('');
     $('sale-date').value = todayISODate();
     renderSaleLines();
@@ -274,10 +310,13 @@
     if (state.saleInvalid) return;
     const stock = stockMap();
     const need = {};
-    c.lines.forEach((l) => { need[l.itemId] = r3((need[l.itemId] || 0) + l.qty); });
+    c.lines.forEach((l) => { const it = state.items.find((i) => i.id === l.itemId); if (tracks(it)) need[l.itemId] = r3((need[l.itemId] || 0) + l.qty); });
     for (const id of Object.keys(need)) {
       if (need[id] > stock[id]) { const it = state.items.find((i) => i.id === id); showToast(`Stok ${it.name} tidak cukup (tersisa ${fmtQty(stock[id])}).`); return; }
     }
+    const C = cfg();
+    const fee = C.fee ? parseAmount($('sale-fee').value) : 0;
+    const channel = C.channels ? $('sale-channel').value : '';
     if (c.lines.some((l) => l.price < 0)) { showToast('Harga tidak valid.'); return; }
     const method = $('sale-method').value;
     const customer = $('sale-customer').value.trim();
@@ -293,14 +332,20 @@
       const walletId = $('sale-wallet').value, date = $('sale-date').value || todayISODate();
       const now = new Date().toISOString();
       const saleId = DB.genId();
-      const sale = { id: saleId, date, customer, walletId, method, note: $('sale-note').value.trim(), subtotal: c.subtotal, discount: c.discount, tax: c.tax, total: c.total, cost: c.cost, paid, lines: c.lines, createdAt: now };
+      const sale = { id: saleId, date, customer, walletId, method, note: $('sale-note').value.trim(), subtotal: c.subtotal, discount: c.discount, tax: c.tax, total: c.total, cost: c.cost, paid, lines: c.lines, channel, fee, createdAt: now };
       const ops = [{ s: 'sales', put: sale }];
-      c.lines.forEach((l) => ops.push({ s: 'stockmoves', put: { id: DB.genId(), itemId: l.itemId, kind: 'sale', qty: -l.qty, unitCost: l.cost, date, note: 'Penjualan' + (customer ? ' ke ' + customer : ''), refId: saleId, createdAt: now } }));
+      c.lines.filter((l) => tracks(state.items.find((i) => i.id === l.itemId))).forEach((l) => ops.push({ s: 'stockmoves', put: { id: DB.genId(), itemId: l.itemId, kind: 'sale', qty: -l.qty, unitCost: l.cost, date, note: 'Penjualan' + (customer ? ' ke ' + customer : ''), refId: saleId, createdAt: now } }));
       if (paid > 0) {
         const cat = await ensureCategory('Penjualan', 'income');
         ops.push({ s: 'transactions', put: { id: DB.genId(), type: 'income', amount: paid, categoryId: cat.id, walletId, date, note: 'Penjualan' + (customer ? ' ke ' + customer : ''), biz: 'sale', saleId, source: 'manual', createdAt: now } });
       }
       if (paid < c.total) ops.push({ s: 'debts', put: { id: DB.genId(), type: 'lent', person: customer, amount: c.total - paid, dueDate: '', note: 'Piutang penjualan', biz: true, saleId, payments: [], remindBefore: 0, createdAt: now } });
+      if (fee > 0) {
+        const wl = BK.walletById(walletId);
+        if (wl && BK.walletBalance(wl) + paid < fee) { showToast('Saldo dompet tidak cukup untuk membayar ongkir/biaya.'); saleBusy = false; return; }
+        const fcat = await ensureCategory('Biaya Usaha', 'expense');
+        ops.push({ s: 'transactions', put: { id: DB.genId(), type: 'expense', amount: fee, categoryId: fcat.id, walletId, date, note: 'Ongkir & biaya ' + (channel || 'penjualan'), biz: 'opex', saleId, source: 'manual', createdAt: now } });
+      }
       ops.push(BK.auditRec('tambah', 'penjualan', saleId, `Jual ${formatRupiah(c.total)}${customer ? ' · ' + customer : ''}`));
       await DB.atomic(ops);
       await refresh();
@@ -318,7 +363,7 @@
     dynForm({
       title: 'Penjualan ' + formatDateShort(s.date),
       hideSubmit: true,
-      fields: [{ key: 'i', type: 'info', html: `${rows}${s.discount ? `<div class="kv"><span>Diskon</span><b>−${formatRupiah(s.discount)}</b></div>` : ''}${s.tax ? `<div class="kv"><span>Pajak</span><b>${formatRupiah(s.tax)}</b></div>` : ''}<div class="kv"><span>Total</span><b>${formatRupiah(s.total)}</b></div><div class="kv"><span>Dibayar</span><b>${formatRupiah(s.paid)}</b></div>${s.customer ? `<div class="kv"><span>Pelanggan</span><b>${escapeHtml(s.customer)}</b></div>` : ''}${debt ? `<div class="kv"><span>Sisa piutang</span><b>${formatRupiah(BK.debtRemaining(debt))}</b></div>` : ''}` }],
+      fields: [{ key: 'i', type: 'info', html: `${rows}${s.discount ? `<div class="kv"><span>Diskon</span><b>−${formatRupiah(s.discount)}</b></div>` : ''}${s.tax ? `<div class="kv"><span>Pajak</span><b>${formatRupiah(s.tax)}</b></div>` : ''}<div class="kv"><span>Total</span><b>${formatRupiah(s.total)}</b></div><div class="kv"><span>Dibayar</span><b>${formatRupiah(s.paid)}</b></div>${s.customer ? `<div class="kv"><span>Pelanggan</span><b>${escapeHtml(s.customer)}</b></div>` : ''}${s.channel ? `<div class="kv"><span>${escapeHtml(cfg().channelLbl || 'Saluran')}</span><b>${escapeHtml(s.channel)}</b></div>` : ''}${s.fee ? `<div class="kv"><span>Ongkir & biaya</span><b>−${formatRupiah(s.fee)}</b></div>` : ''}${debt ? `<div class="kv"><span>Sisa piutang</span><b>${formatRupiah(BK.debtRemaining(debt))}</b></div>` : ''}` }],
       danger: { text: 'Batalkan penjualan' }
     });
     $('dyn-danger').onclick = () => {
@@ -419,7 +464,7 @@
 
   function bizTarget() { const s = BK.loadSettings(); return Number(s.bizTarget) > 0 ? Number(s.bizTarget) : 0; }
   function monthOmzet() { const r = periodRange('month'); return state.sales.filter((s) => s.date >= r.from && s.date <= r.to).reduce((a, s) => a + s.subtotal - s.discount, 0); }
-  function stockValue(map) { return state.items.reduce((a, i) => a + Math.max(0, map[i.id] || 0) * (i.buyPrice || 0), 0); }
+  function stockValue(map) { return state.items.filter(tracks).reduce((a, i) => a + Math.max(0, map[i.id] || 0) * (i.buyPrice || 0), 0); }
   function lastDays(n) {
     const out = [], base = new Date(); base.setHours(12, 0, 0, 0);
     const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -443,7 +488,8 @@
     if (r.top.length) L.push('', 'Produk terlaris:', ...r.top.map((t, i) => `${i + 1}. ${t.name} · ${fmtQty(t.qty)} · ${rp(t.rev)}`));
     if (r.receivable) L.push('', `Piutang pelanggan: ${rp(r.receivable)}`);
     if (r.payable) L.push(`Utang pemasok: ${rp(r.payable)}`);
-    L.push(`Nilai stok: ${rp(stockValue(map))}`, '', 'Dibuat dengan Buku Kas');
+    if (cfg().stock && trackedItems().length) L.push(`Nilai stok: ${rp(stockValue(map))}`);
+    L.push('', 'Dibuat dengan Buku Kas');
     return L.join('\n');
   }
   BK.shareText = async function (title, text) {
@@ -459,19 +505,20 @@
     const q = stokQ.trim().toLowerCase();
     const list = state.items.slice().sort((a, b) => a.name.localeCompare(b.name)).filter((i) => {
       if (q && !(i.name.toLowerCase().includes(q) || (i.sku || '').toLowerCase().includes(q))) return false;
-      if (stokLow && !(map[i.id] <= i.minStock && (i.minStock > 0 || map[i.id] <= 0))) return false;
+      if (stokLow && !isLow(i, map)) return false;
       return true;
     });
-    if (!state.items.length) return '<div class="bz-empty"><span>' + svg(ICO.box, 30) + '</span><b>Belum ada barang</b><small>Tambahkan barang dagangan pertamamu, lalu catat stok masuk dan penjualan.</small></div>';
+    if (!state.items.length) return '<div class="bz-empty"><span>' + svg(ICO.box, 30) + '</span><b>' + cfg().emptyT + '</b><small>' + cfg().emptyD + '</small></div>';
     if (!list.length) return '<div class="bz-empty"><span>' + svg(ICO.search, 30) + '</span><b>Tidak ditemukan</b><small>Coba kata kunci lain atau matikan filter menipis.</small></div>';
     return `<div class="bz-list">${list.map((i, n) => {
-      const st = map[i.id], low = st <= i.minStock && (i.minStock > 0 || st <= 0);
+      const trk = tracks(i), st = map[i.id], low = isLow(i, map), C = cfg();
       const ref = Math.max(i.minStock * 3, st, 1), pct = Math.max(4, Math.min(100, Math.round((Math.max(0, st) / ref) * 100)));
-      const margin = i.sellPrice > 0 ? Math.round(((i.sellPrice - i.buyPrice) / i.sellPrice) * 100) : 0;
+      const margin = i.sellPrice > 0 && i.buyPrice > 0 ? Math.round(((i.sellPrice - i.buyPrice) / i.sellPrice) * 100) : 0;
+      const buyTxt = i.buyPrice > 0 ? (['toko', 'lain'].includes(bizTypeKey()) ? 'Beli ' : 'Modal ') + formatRupiah(i.buyPrice) + ' · ' : '';
       return `<div class="bz-item${low ? ' low' : ''}" data-item="${i.id}" style="--i:${n}">${BK.iconHTML(i.name, 44, 'bag')}
-        <span class="bz-item-main"><b>${escapeHtml(i.name)}</b><small>Beli ${formatRupiah(i.buyPrice)} · Jual ${formatRupiah(i.sellPrice)}${margin ? ` · untung ${margin}%` : ''}</small>
-          <i class="bz-meter"><u style="width:${pct}%"></u></i></span>
-        <span class="bz-item-side"><b>${fmtQty(st)}</b><small>${escapeHtml(i.unit)}</small>${low ? '<em class="badge-low">menipis</em>' : ''}</span></div>`;
+        <span class="bz-item-main"><b>${escapeHtml(i.name)}</b><small>${buyTxt}${bizTypeKey() === 'jasa' ? 'Tarif ' : 'Jual '}${formatRupiah(i.sellPrice)}${margin ? ` · untung ${margin}%` : ''}</small>
+          ${trk ? `<i class="bz-meter"><u style="width:${pct}%"></u></i>` : ''}</span>
+        <span class="bz-item-side">${trk ? `<b>${fmtQty(st)}</b><small>${escapeHtml(i.unit)}</small>${low ? '<em class="badge-low">menipis</em>' : ''}` : `<b>${formatRupiah(i.sellPrice)}</b><small>per ${escapeHtml(i.unit)}${C.stock ? ' · tanpa stok' : ''}</small>`}</span></div>`;
     }).join('')}</div>`;
   }
 
@@ -481,11 +528,13 @@
   }
   function renderBizBase() {
     document.querySelectorAll('#biz-tabs .chip').forEach((c) => c.classList.toggle('active', c.dataset.bizTab === tab));
+    const stabLbl = document.querySelector('#biz-tabs [data-biz-tab="stok"] span'); if (stabLbl) stabLbl.textContent = cfg().tab;
     const root = $('biz-root');
     const map = stockMap();
     if (tab === 'ringkasan') {
       const r = report(period);
-      const low = state.items.filter((i) => map[i.id] <= i.minStock && (i.minStock > 0 || map[i.id] <= 0));
+      const low = state.items.filter((i) => isLow(i, map));
+      const showStock = cfg().stock && trackedItems().length > 0;
       const margin = r.omzet > 0 ? Math.round((r.net / r.omzet) * 100) : 0;
       const days = lastDays(7), mx = Math.max.apply(null, days.map((d) => d.v).concat([1]));
       const tgt = bizTarget(), mo = monthOmzet(), tp = tgt ? Math.min(100, Math.round((mo / tgt) * 100)) : 0;
@@ -503,7 +552,7 @@
         <div class="bz-kpis">
           <div class="bz-kpi k1"><span class="bz-kic">${svg(ICO.cart, 18)}</span><small>Penjualan</small><b>${r.count}</b></div>
           <div class="bz-kpi k2"><span class="bz-kic">${svg(ICO.coin, 18)}</span><small>Rata-rata</small><b>${rp(avg)}</b></div>
-          <div class="bz-kpi k3"><span class="bz-kic">${svg(ICO.box, 18)}</span><small>Nilai stok</small><b>${rp(stockValue(map))}</b></div>
+          ${showStock ? `<div class="bz-kpi k3"><span class="bz-kic">${svg(ICO.box, 18)}</span><small>Nilai stok</small><b>${rp(stockValue(map))}</b></div>` : `<div class="bz-kpi k3"><span class="bz-kic">${svg(ICO.users, 18)}</span><small>Pelanggan</small><b>${customers().length}</b></div>`}
           <div class="bz-kpi k4"><span class="bz-kic">${svg(ICO.users, 18)}</span><small>Piutang</small><b>${rp(r.receivable)}</b></div>
         </div>
         <div class="bz-card">
@@ -517,18 +566,19 @@
             <small>${tgt ? (mo >= tgt ? 'Target tercapai, mantap! 🎉' : 'Kurang ' + rp(tgt - mo) + ' lagi. Semangat! 💪') : 'Pasang target supaya progres jualan kelihatan.'}</small>
             <button type="button" class="bz-link" id="biz-target">${svg(ICO.edit, 14)} ${tgt ? 'Ubah target' : 'Atur target'}</button></div>
         </div>
-        ${r.top.length ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">${svg(ICO.trend, 16)} Produk terlaris</span></div>${r.top.map((p, i) => `<div class="bz-top" style="--i:${i}"><span class="bz-rank r${i + 1}">${i + 1}</span><span class="bz-top-main"><b>${escapeHtml(p.name)}</b><small>${fmtQty(p.qty)} terjual</small><i class="bz-meter"><u style="width:${Math.max(6, Math.round((p.rev / topMax) * 100))}%"></u></i></span><b class="bz-top-v">${rp(p.rev)}</b></div>`).join('')}</div>` : ''}
+        ${r.top.length ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">${svg(ICO.trend, 16)} ${cfg().top}</span></div>${r.top.map((p, i) => `<div class="bz-top" style="--i:${i}"><span class="bz-rank r${i + 1}">${i + 1}</span><span class="bz-top-main"><b>${escapeHtml(p.name)}</b><small>${fmtQty(p.qty)} terjual</small><i class="bz-meter"><u style="width:${Math.max(6, Math.round((p.rev / topMax) * 100))}%"></u></i></span><b class="bz-top-v">${rp(p.rev)}</b></div>`).join('')}</div>` : ''}
         ${low.length ? `<div class="bz-card bz-warn"><div class="bz-card-h"><span class="bz-card-t">${svg(ICO.warn, 16)} Stok menipis (${low.length})</span><button type="button" class="bz-link" id="biz-restock-low">Belanja stok</button></div>${low.map((i) => `<div class="kv"><span>${escapeHtml(i.name)}</span><b class="neg">${fmtQty(map[i.id])} ${escapeHtml(i.unit)}</b></div>`).join('')}</div>` : ''}
         ${r.daily.length ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">${svg(ICO.receipt, 16)} Rekap harian</span></div>${r.daily.map(([d, o]) => `<div class="kv"><span>${formatDateShort(d)} · ${o.n} transaksi</span><b>${rp(o.omzet)}</b></div>`).join('')}</div>` : ''}
         <button type="button" class="bz-share" id="biz-share">${svg(ICO.share, 18)} Bagikan laporan ke WhatsApp / aplikasi lain</button>`;
     } else if (tab === 'stok') {
-      const lowN = state.items.filter((i) => map[i.id] <= i.minStock && (i.minStock > 0 || map[i.id] <= 0)).length;
-      const moves = state.stockmoves.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 15);
+      const C = cfg(), lowN = state.items.filter((i) => isLow(i, map)).length, trk = C.stock && trackedItems().length > 0;
+      const moves = C.stock ? state.stockmoves.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 15) : [];
       const kindLbl = { in: 'Masuk', sale: 'Terjual', adjust: 'Koreksi', out: 'Keluar' };
       root.innerHTML = `
-        <div class="bz-strip"><div><small>Jenis barang</small><b>${state.items.length}</b></div><div><small>Nilai stok</small><b>${rp(stockValue(map))}</b></div><div class="${lowN ? 'warn' : ''}"><small>Menipis</small><b>${lowN}</b></div></div>
-        <div class="bz-actions"><button class="bz-act primary" id="biz-add-item">${svg(ICO.plus, 18)}<span>Barang</span></button><button class="bz-act" id="biz-restock">${svg(ICO.box, 18)}<span>Barang masuk</span></button><button class="bz-act" id="biz-adjust">${svg(ICO.edit, 18)}<span>Koreksi stok</span></button></div>
-        <div class="bz-searchrow"><label class="bz-search">${svg(ICO.search, 16)}<input id="biz-search" type="search" placeholder="Cari nama barang / SKU" value="${escapeHtml(stokQ)}" autocomplete="off" /></label><button type="button" class="bz-chipbtn${stokLow ? ' on' : ''}" id="biz-lowonly">${svg(ICO.warn, 14)} Menipis</button></div>
+        ${C.stock ? `<div class="bz-strip"><div><small>Jenis ${C.items}</small><b>${state.items.length}</b></div><div><small>${trk ? 'Nilai stok' : 'Dilacak stok'}</small><b>${trk ? rp(stockValue(map)) : trackedItems().length}</b></div><div class="${lowN ? 'warn' : ''}"><small>Menipis</small><b>${lowN}</b></div></div>`
+          : `<div class="bz-strip two"><div><small>Jenis ${C.items}</small><b>${state.items.length}</b></div><div><small>${C.sell} rata-rata</small><b>${rp(state.items.length ? Math.round(state.items.reduce((a, i) => a + i.sellPrice, 0) / state.items.length) : 0)}</b></div></div>`}
+        <div class="bz-actions"><button class="bz-act primary" id="biz-add-item">${svg(ICO.plus, 18)}<span>${C.add}</span></button>${C.stock ? `<button class="bz-act" id="biz-restock">${svg(ICO.box, 18)}<span>${bizTypeKey() === 'kuliner' ? 'Bahan masuk' : 'Barang masuk'}</span></button><button class="bz-act" id="biz-adjust">${svg(ICO.edit, 18)}<span>Koreksi stok</span></button>` : ''}</div>
+        <div class="bz-searchrow"><label class="bz-search">${svg(ICO.search, 16)}<input id="biz-search" type="search" placeholder="Cari nama ${C.items}${C.stock ? ' / SKU' : ''}" value="${escapeHtml(stokQ)}" autocomplete="off" /></label>${C.stock ? `<button type="button" class="bz-chipbtn${stokLow ? ' on' : ''}" id="biz-lowonly">${svg(ICO.warn, 14)} Menipis</button>` : ''}</div>
         <div id="bz-stok-list">${stokListHTML(map)}</div>
         ${moves.length ? `<div class="bz-card"><div class="bz-card-h"><span class="bz-card-t">Riwayat pergerakan stok</span></div>${moves.map((m) => { const it = state.items.find((i) => i.id === m.itemId); return `<div class="kv"><span>${formatDateShort(m.date)} · ${escapeHtml(it ? it.name : '?')} · ${kindLbl[m.kind] || m.kind}</span><b class="${m.qty < 0 ? 'neg' : ''}">${m.qty > 0 ? '+' : ''}${fmtQty(m.qty)}</b></div>`; }).join('')}</div>` : ''}`;
     } else if (tab === 'jual') {
@@ -541,8 +591,8 @@
         ${custFilter ? `<div class="bz-filter">Pelanggan: <b>${escapeHtml(custFilter)}</b><button type="button" id="biz-clearcust" aria-label="Hapus filter">&times;</button></div>` : ''}
         ${groups.length ? groups.map((g) => `<div class="bz-day"><span>${formatDateShort(g.d)}</span><b>${rp(g.sum)}</b></div><div class="bz-list">${g.rows.map((s, n) => {
           const unpaid = s.paid < s.total;
-          return `<div class="bz-sale${unpaid ? ' unpaid' : ''}" data-sale="${s.id}" style="--i:${n}">${BK.iconHTML('Penjualan', 42)}<span class="bz-item-main"><b>${escapeHtml(s.customer || 'Penjualan')}</b><small>${s.lines.length} barang${unpaid ? ' · sisa ' + formatRupiah(s.total - s.paid) : ''}</small></span><span class="bz-item-side"><b>${rp(s.total)}</b><em class="bz-st ${unpaid ? 'warn' : 'ok'}">${unpaid ? 'Belum lunas' : 'Lunas'}</em></span></div>`;
-        }).join('')}</div>`).join('') : `<div class="bz-empty"><span>${svg(ICO.cart, 30)}</span><b>Belum ada penjualan</b><small>${custFilter ? 'Pelanggan ini belum punya penjualan.' : 'Ketuk "Catat penjualan" untuk mulai. Stok berkurang otomatis.'}</small></div>`}`;
+          return `<div class="bz-sale${unpaid ? ' unpaid' : ''}" data-sale="${s.id}" style="--i:${n}">${BK.iconHTML('Penjualan', 42)}<span class="bz-item-main"><b>${escapeHtml(s.customer || 'Penjualan')}</b><small>${s.lines.length} ${cfg().items}${s.channel ? ' · ' + escapeHtml(s.channel) : ''}${unpaid ? ' · sisa ' + formatRupiah(s.total - s.paid) : ''}</small></span><span class="bz-item-side"><b>${rp(s.total)}</b><em class="bz-st ${unpaid ? 'warn' : 'ok'}">${unpaid ? 'Belum lunas' : 'Lunas'}</em></span></div>`;
+        }).join('')}</div>`).join('') : `<div class="bz-empty"><span>${svg(ICO.cart, 30)}</span><b>Belum ada penjualan</b><small>${custFilter ? 'Pelanggan ini belum punya penjualan.' : (cfg().stock && trackedItems().length ? 'Ketuk "Catat penjualan" untuk mulai. Stok berkurang otomatis.' : 'Ketuk "Catat penjualan" untuk mulai.')}</small></div>`}`;
     } else if (tab === 'pelanggan') {
       const cs = customers(), totalDebt = cs.reduce((a, c) => a + c.debt, 0);
       root.innerHTML = `<div class="bz-strip"><div><small>Pelanggan</small><b>${cs.length}</b></div><div class="${totalDebt ? 'warn' : ''}"><small>Total piutang</small><b>${rp(totalDebt)}</b></div><div><small>Pelanggan setia</small><b>${cs.filter((c) => c.n >= 3).length}</b></div></div>
@@ -617,8 +667,17 @@
     $('form-sale').addEventListener('submit', submitSale);
   }
 
-  BK.views.usaha = renderBiz;
-  BK._biz = { stockOf, stockMap, report, saleCalc: () => saleCalc(), setTab: (t) => { tab = t; }, ensureCategory, refresh, dynForm, periodRange, customers, getTab: () => tab, rerender: () => renderBiz() };
+  /* pertama kali membuka Usaha: tanyakan jenis usahanya sekali, supaya fitur & istilah pas */
+  function askTypeOnce() {
+    try {
+      const s = BK.loadSettings();
+      if (s.bizProfile || s.bizTypeAsked || !BK._biz.profileForm) return;
+      s.bizTypeAsked = true; BK.saveSettings(s);
+      setTimeout(() => BK._biz.profileForm(true), 350);
+    } catch (e) { /* abaikan */ }
+  }
+  BK.views.usaha = () => { renderBiz(); askTypeOnce(); };
+  BK._biz = { cfg, tracks, bizTypeKey, BIZ_TYPES, stockOf, stockMap, report, saleCalc: () => saleCalc(), setTab: (t) => { tab = t; }, ensureCategory, refresh, dynForm, periodRange, customers, getTab: () => tab, rerender: () => renderBiz() };
   bind();
   loadBiz().catch(() => {});
 })();

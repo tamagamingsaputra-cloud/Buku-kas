@@ -1209,13 +1209,34 @@
       <input type="hidden" id="budget-category-id" />
       <input type="hidden" id="budget-id" />
       <label class="field">
-        <span class="field-label">Batas Bulanan</span>
+        <span class="field-label">Periode anggaran</span>
+        <select id="budget-period">
+          <option value="month">Bulanan</option>
+          <option value="year">Tahunan</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label" id="budget-limit-label">Batas Bulanan</span>
         <div class="amount-input">
           <span class="amount-prefix">Rp</span>
           <input type="text" inputmode="numeric" id="budget-amount" placeholder="0" required />
         </div>
         <span class="field-hint">Kosongkan ke 0 untuk menghapus anggaran kategori ini.</span>
       </label>
+      <label class="field">
+        <span class="field-label">Tanggal reset</span>
+        <input type="number" inputmode="numeric" id="budget-reset-day" min="1" max="31" step="1" value="1" placeholder="1–31" />
+      </label>
+      <label class="field" id="budget-reset-month-field" hidden>
+        <span class="field-label">Bulan reset</span>
+        <select id="budget-reset-month">
+          <option value="1">Januari</option><option value="2">Februari</option><option value="3">Maret</option>
+          <option value="4">April</option><option value="5">Mei</option><option value="6">Juni</option>
+          <option value="7">Juli</option><option value="8">Agustus</option><option value="9">September</option>
+          <option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option>
+        </select>
+      </label>
+      <p class="field-hint" id="budget-reset-hint"></p>
       <div class="modal-actions">
         <button type="button" class="btn-danger-ghost" id="budget-delete-btn" hidden>Hapus</button>
         <button type="submit" class="btn-primary">Simpan Anggaran</button>
@@ -1548,6 +1569,8 @@
       <label class="field"><span class="field-label">Masuk ke dompet</span><select id="sale-wallet"></select></label>
       <label class="field"><span class="field-label">Tanggal</span><input type="date" id="sale-date" required /></label>
       <label class="field"><span class="field-label">Catatan (opsional)</span><input type="text" id="sale-note" maxlength="80" /></label>
+      <label class="field" id="sale-channel-field" hidden><span class="field-label" id="sale-channel-label">Saluran</span><select id="sale-channel"></select></label>
+      <label class="field" id="sale-fee-field" hidden><span class="field-label" id="sale-fee-label">Ongkir &amp; biaya</span><div class="amount-input"><span class="amount-prefix">Rp</span><input type="text" inputmode="numeric" id="sale-fee" placeholder="0" /></div><span class="field-hint">Dicatat sebagai biaya operasional dan mengurangi laba penjualan ini.</span></label>
       <div class="quick-preview" id="sale-total"></div>
       <div class="modal-actions"><button type="submit" class="btn-primary">Simpan Penjualan</button></div>
     </form>
@@ -1751,6 +1774,8 @@
   </div>
 </div>
 
+<!-- Mulai animasi splash segera setelah frame pertama tergambar, tanpa menunggu skrip lain (Firebase dll.) selesai dimuat -->
+<script>try{requestAnimationFrame(function(){requestAnimationFrame(function(){var s=document.getElementById('splash-overlay');if(s)s.classList.remove('paused');});});}catch(e){}</script>
 <script defer src="vendor/capacitor.js"></script>
 <script defer src="native.js"></script>
 <!-- Firebase (opsional — untuk fitur Akun & Sinkronisasi Cloud). Lihat README-FIREBASE.md -->

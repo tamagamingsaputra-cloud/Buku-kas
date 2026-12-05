@@ -1,3 +1,28 @@
+# Update 6
+
+## Anggaran
+- Tiap anggaran bisa **Bulanan atau Tahunan** dengan **tanggal reset** (1–31; Tahunan juga memilih bulan).
+- Pemakaian otomatis kembali ke nol pada tanggal reset (dihitung dari jendela periode berjalan, tanpa data yang perlu diubah). Tanggal 29–31 di bulan pendek memakai hari terakhir bulan itu.
+- Daftar anggaran menampilkan periode, sisa hari menuju reset, dan pemakaian periode lalu. Notifikasi, asisten, dan jatah harian ikut memakai periode ini. Backup lama tetap terbaca (dianggap bulanan, reset tgl 1).
+
+## Kas Kelompok
+- Iuran **Harian**: tiap hari, Senin–Jumat, atau Senin–Sabtu. Tunggakan dihitung per hari iuran.
+- Kartu "Iuran hari ini": siapa sudah setor, tombol Setor per anggota, dan "catat semua belum setor".
+
+## Usaha: fitur sesuai jenis bisnis
+- Pertama kali membuka Usaha, ditanya jenis usaha (bisa diubah di Profil Usaha).
+- **Jasa**: tanpa stok sama sekali; Layanan & Tarif; lokasi layanan (di tempat / ke pelanggan / online).
+- **Kuliner**: Menu dengan stok opsional (default tanpa stok), modal bahan per porsi, jenis pesanan.
+- **Online Shop**: stok produk, platform penjualan (Shopee, Tokopedia, ...), ongkir & biaya platform per pesanan (tercatat sebagai biaya operasional dan ikut batal bila penjualan dibatalkan).
+- **Toko / Lainnya**: seperti sebelumnya (stok dilacak). Barang boleh diatur "tanpa stok" per barang.
+- Kasir cepat, peringatan stok, prediksi, dan daftar belanja hanya memakai barang yang dilacak stoknya.
+
+## Startup
+- Splash tidak lagi menunggu Firebase untuk pengguna tamu / pemasangan baru (penyebab layar kosong lama saat pertama masuk). Animasi splash mulai begitu frame pertama tergambar.
+
+## Build / Login Google
+- Build memeriksa google-services.json (SHA-1, package, Web client) dan menulis penyebab kode 10 sebagai anotasi merah di Actions.
+
 # Perubahan (Fase 1 + 2 PRD)
 
 ## Perbaikan fondasi

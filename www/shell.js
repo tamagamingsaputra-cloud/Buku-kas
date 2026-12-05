@@ -124,18 +124,17 @@
       out.push({ id: `debt:${r.d.id}:${r.d.dueDate}`, cat: 'utang', level: r.days < 0 ? 'late' : 'soon', title: r.d.type === 'owe' ? `Bayar utang ke ${r.d.person}` : `Tagih piutang dari ${r.d.person}`, text: (r.days < 0 ? `Terlambat ${-r.days} hari` : r.days === 0 ? 'Jatuh tempo hari ini' : `${r.days} hari lagi`) + ` · ${formatRupiah(BK.debtRemaining(r.d))}`, go: 'hutang', sort: r.days });
     });
     const now = new Date();
-    const ym = todayISODate().slice(0, 7);
     (state.budgets || []).forEach((bg) => {
       if (!(bg.monthlyLimit > 0)) return;
-      const spent = state.transactions.filter((t) => t.type === 'expense' && BK.inReports(t) && t.categoryId === bg.categoryId && t.date.slice(0, 7) === ym).reduce((s, t) => s + t.amount, 0);
-      const pct = Math.round((spent / bg.monthlyLimit) * 100);
+      const st = BK.budgetStatus(bg);
+      const pct = st.pct;
       if (pct < 80) return;
       const c = BK.categoryById(bg.categoryId);
-      out.push({ id: `budget:${bg.id || bg.categoryId}:${ym}:${pct >= 100 ? 'over' : 'near'}`, cat: 'anggaran', level: pct >= 100 ? 'late' : 'soon', title: `Anggaran ${c ? c.name : ''}`, text: pct >= 100 ? `Sudah melebihi batas (${pct}%)` : `Sudah terpakai ${pct}%`, go: 'anggaran', sort: pct >= 100 ? -2 : -1 });
+      out.push({ id: `budget:${bg.id || bg.categoryId}:${st.win.from}:${pct >= 100 ? 'over' : 'near'}`, cat: 'anggaran', level: pct >= 100 ? 'late' : 'soon', title: `Anggaran ${c ? c.name : ''}`, text: pct >= 100 ? `Sudah melebihi batas (${pct}%)` : `Sudah terpakai ${pct}%`, go: 'anggaran', sort: pct >= 100 ? -2 : -1 });
     });
     if (BK._biz) {
       const map = BK._biz.stockMap();
-      (state.items || []).forEach((i) => {
+      (state.items || []).filter((i) => BK._biz.tracks(i)).forEach((i) => {
         const n = map[i.id];
         if (n <= i.minStock && (i.minStock > 0 || n <= 0)) out.push({ id: `stock:${i.id}:${n}`, cat: 'bisnis', level: n <= 0 ? 'late' : 'soon', title: `Stok ${i.name} ${n <= 0 ? 'habis' : 'menipis'}`, text: `Tersisa ${String(n).replace('.', ',')} ${i.unit}`, go: 'usaha', sort: n <= 0 ? -2 : 0 });
       });

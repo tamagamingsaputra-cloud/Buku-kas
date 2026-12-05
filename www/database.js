@@ -237,14 +237,14 @@ const BACKUP_SHAPES = {
   categories:   { str: { name: 'Kategori', createdAt: '' }, num: {}, enumOf: ['income', 'expense'] },
   transactions: { str: { note: '', categoryId: '', walletId: '', createdAt: '' }, num: { amount: null }, enumOf: ['income', 'expense', 'transfer'], needDate: 'date' },
   goals:        { str: { name: 'Target', createdAt: '' }, num: { targetAmount: 0, currentAmount: 0 } },
-  budgets:      { str: { categoryId: '' }, num: { monthlyLimit: 0 } },
+  budgets:      { str: { categoryId: '', period: 'month' }, num: { monthlyLimit: 0, resetDay: 1, resetMonth: 1 } },
   debts:        { str: { person: '', note: '' }, num: { amount: null, remindBefore: 0 }, enumOf: ['owe', 'lent'], enumDefault: 'owe' },
   bills:        { str: { name: 'Tagihan', repeat: 'monthly', categoryId: '', walletId: '', note: '', createdAt: '' }, num: { amount: 0 }, needDate: 'dueDate' },
   assets:       { str: { name: 'Aset', note: '', createdAt: '' }, num: { value: 0 } },
   audit:        { str: { at: '', action: '', entity: '', summary: '' }, num: {} },
-  items:        { str: { name: 'Barang', sku: '', unit: 'pcs', note: '', createdAt: '' }, num: { buyPrice: 0, sellPrice: 0, openingStock: 0, minStock: 0 } },
+  items:        { str: { name: 'Barang', sku: '', unit: 'pcs', note: '', createdAt: '' }, num: { buyPrice: 0, sellPrice: 0, openingStock: 0, minStock: 0 } },  // track (boolean, opsional): false = tanpa stok
   stockmoves:   { str: { itemId: '', kind: 'in', note: '', refId: '', createdAt: '' }, num: { qty: 0, unitCost: 0 }, needDate: 'date' },
-  sales:        { str: { customer: '', walletId: '', method: 'cash', note: '', createdAt: '' }, num: { subtotal: 0, discount: 0, tax: 0, total: 0, cost: 0, paid: 0 }, needDate: 'date' },
+  sales:        { str: { customer: '', walletId: '', method: 'cash', note: '', channel: '', createdAt: '' }, num: { subtotal: 0, discount: 0, tax: 0, total: 0, cost: 0, paid: 0, fee: 0 }, needDate: 'date' },
   groups:       { str: { name: 'Kelompok', kind: 'kas', repeat: 'monthly', startDate: '', note: '', createdAt: '' }, num: { dues: 0, target: 0 } }
 };
 function shapeRecord(name, rec) {
@@ -259,15 +259,22 @@ function shapeRecord(name, rec) {
   if (shape.needDate && !rec[shape.needDate]) return null;
   if (name === 'transactions' && rec.type === 'transfer' && (!rec.walletId || !rec.toWalletId || rec.walletId === rec.toWalletId)) return null;
   if (name === 'bills' && !['once', 'weekly', 'monthly', 'yearly'].includes(rec.repeat)) rec.repeat = 'monthly';
+  if (name === 'budgets') {
+    if (rec.period !== 'year') rec.period = 'month';
+    rec.resetDay = Math.min(31, Math.max(1, Math.round(rec.resetDay) || 1));
+    rec.resetMonth = Math.min(12, Math.max(1, Math.round(rec.resetMonth) || 1));
+  }
   if (name === 'audit') { rec.summary = rec.summary.slice(0, 200); }
   if (name === 'stockmoves' && !rec.itemId) return null;
+  if (name === 'items' && typeof rec.track !== 'boolean') delete rec.track;
+  if (name === 'sales') { rec.channel = rec.channel.slice(0, 60); if (rec.fee < 0) rec.fee = 0; }
   if (name === 'sales') {
     if (!Array.isArray(rec.lines)) rec.lines = [];
     rec.lines = rec.lines.filter((l) => typeof l.qty === 'number' && typeof l.price === 'number' && typeof l.itemId === 'string');
   }
   if (name === 'groups') {
     if (!['kas', 'arisan', 'iuran', 'patungan', 'kelas', 'rt', 'tabungan', 'acara', 'organisasi'].includes(rec.kind)) rec.kind = 'kas';
-    if (!['weekly', 'monthly', 'once'].includes(rec.repeat)) rec.repeat = 'monthly';
+    if (!['daily', 'weekdays', 'monsat', 'weekly', 'monthly', 'once'].includes(rec.repeat)) rec.repeat = 'monthly';
     if (!Array.isArray(rec.members)) rec.members = [];
     if (!Array.isArray(rec.entries)) rec.entries = [];
     if (!Array.isArray(rec.winners)) rec.winners = [];

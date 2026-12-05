@@ -46,14 +46,8 @@ jobs:
       - name: Cek SHA-1 untuk login Google (diagnosa)
         run: |
           SHA=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA1:' | head -1 | sed 's/.*SHA1: *//' | tr -d ':' | tr 'A-F' 'a-f')
-          echo "SHA-1 debug.keystore (didaftarkan di Firebase): $SHA"
-          if grep -qi "$SHA" google-services.json; then
-            echo "OK: SHA-1 ada di google-services.json"
-          else
-            echo "::error title=Login Google akan gagal (kode 10)::SHA-1 $SHA belum ada di google-services.json. Tambahkan di Firebase > Project settings > Android app > Add fingerprint, lalu unduh ulang google-services.json."
-          fi
-          PKG=$(node -e "const j=require('./google-services.json');console.log(j.client.map(c=>c.client_info.android_client_info.package_name).join(','))")
-          echo "Package di google-services.json: $PKG (aplikasi: com.bukukass.app)"
+          echo "SHA-1 debug.keystore: $SHA"
+          node scripts/check-google-services.mjs google-services.json "$SHA" com.bukukass.app
 
       - name: Generate launcher icons
         run: npx capacitor-assets generate --android
@@ -69,7 +63,10 @@ jobs:
         run: ./gradlew assembleDebug --no-daemon
 
       - name: Tampilkan SHA-1 tanda tangan APK (diagnosa)
-        run: keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -E "SHA1|SHA256|Owner"
+        run: |
+          APKSHA=$(keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA1:' | head -1 | sed 's/.*SHA1: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "SHA-1 APK jadi: $APKSHA"
+          node scripts/check-google-services.mjs google-services.json "$APKSHA" com.bukukass.app
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
