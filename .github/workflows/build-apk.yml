@@ -1,9 +1,15 @@
+
 name: Build APK
 
 on:
   push:
     branches: [main, master]
   workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -74,8 +80,22 @@ jobs:
           fi
           node scripts/check-google-services.mjs google-services.json "$APKSHA" com.bukukass.app
 
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/BukuKas.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: BukuKas-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: dist/BukuKas.apk
+          retention-days: 30
+
+      - name: Upload APK ke GitHub Releases
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
+          files: dist/BukuKas.apk
+          fail_on_unmatched_files: true
